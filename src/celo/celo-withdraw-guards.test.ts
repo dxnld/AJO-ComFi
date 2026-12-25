@@ -3,6 +3,7 @@ import * as assert from 'node:assert/strict';
 import {
   evaluateCeloTreasuryReadiness,
   evaluateCryptoWithdrawReadiness,
+  formatTreasuryTxError,
   hasValidTreasuryKey,
 } from './celo-withdraw-guards';
 import { CeloService } from './celo.service';
@@ -16,6 +17,25 @@ test('hasValidTreasuryKey distinguishes empty, malformed, and valid hex keys', (
   assert.equal(hasValidTreasuryKey(''), false);
   assert.equal(hasValidTreasuryKey('not-a-private-key'), false);
   assert.equal(hasValidTreasuryKey(TEST_TREASURY_KEY), true);
+});
+
+test('formatTreasuryTxError translates insufficient gas into actionable address and token hint', () => {
+  const msg = formatTreasuryTxError(
+    {
+      code: 'INSUFFICIENT_FUNDS',
+      shortMessage: 'insufficient funds for intrinsic transaction cost',
+    },
+    {
+      signerAddress: '0x1234567890abcdef1234567890abcdef12345678',
+      shortNetwork: 'Celo',
+      chainId: 42220,
+      nativeBalanceWei: 0n,
+      fallbackMessage: 'Crypto transfer failed; balance refunded',
+    },
+  );
+  assert.match(msg, /0\.0000 CELO/i);
+  assert.match(msg, /0x1234567890abcdef1234567890abcdef12345678/i);
+  assert.match(msg, /balance refunded/i);
 });
 
 test('evaluateCeloTreasuryReadiness rejects malformed treasury keys before debiting wallet', () => {

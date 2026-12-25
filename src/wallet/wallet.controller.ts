@@ -13,6 +13,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Length,
   Max,
   Min,
   MinLength,
@@ -40,9 +41,14 @@ class FundDto {
 
 class PaystackInitDto {
   @IsNumber()
-  @Min(100)
-  @Max(1000000)
+  @Min(0.01)
+  @Max(100000000)
   amount!: number;
+
+  @IsOptional()
+  @IsString()
+  @Length(3, 3)
+  currency?: string;
 
   @IsOptional()
   @IsIn(['bank', 'card'])
@@ -106,6 +112,7 @@ export class WalletController {
       d.amount,
       d.method === 'card' ? 'card' : 'bank',
       requestOrigin(req),
+      d.currency,
     );
   }
 

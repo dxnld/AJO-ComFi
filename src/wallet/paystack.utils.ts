@@ -34,11 +34,14 @@ export function verifyPaystackSignature(
 export function isVerifiedPaystackCharge(input: {
   status?: string;
   currency?: string;
+  expectedCurrency?: string;
   paidKobo?: number;
   expectedKobo: number;
 }): boolean {
   const statusOk = (input.status || '').toLowerCase() === 'success';
-  const currencyOk = (input.currency || 'NGN').toUpperCase() === 'NGN';
+  const expectedCurr = (input.expectedCurrency || 'NGN').trim().toUpperCase();
+  const actualCurr = (input.currency || 'NGN').trim().toUpperCase();
+  const currencyOk = actualCurr === expectedCurr;
   const amountOk =
     Number.isFinite(Number(input.paidKobo)) &&
     Number(input.paidKobo) >= Number(input.expectedKobo) &&

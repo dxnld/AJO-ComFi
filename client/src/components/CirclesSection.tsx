@@ -149,9 +149,6 @@ export const CirclesListView: React.FC<{
 
       {listMode === 'archive' ? (
         <div className="space-y-4">
-          <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-            Closed groups and saved member records after every cycle and payout finished, plus groups cancelled before the draw.
-          </p>
           {archiveLoading ? (
             <div className="surface-card rounded-2xl p-6 text-xs text-[var(--c-muted)]">
               Loading archive list...
@@ -287,10 +284,6 @@ export const CirclesListView: React.FC<{
                   ))}
                 </div>
               )}
-              <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                Only open groups you have not joined show up. Full and private
-                groups are hidden.
-              </p>
             </div>
           ) : activeCircles.length === 0 ? (
             <SpiderEmptyState
@@ -328,9 +321,6 @@ export const CirclesListView: React.FC<{
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                Only active and filling groups appear here. Closed groups move to Archive.
-              </p>
             </div>
           )}
 
@@ -503,9 +493,6 @@ export const CreateCircleView: React.FC<{
           onChange={(e) => setContributionAmount(e.target.value)}
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
         />
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">
-          Each member pays this every cycle.
-        </p>
       </div>
 
       <div>
@@ -521,9 +508,6 @@ export const CreateCircleView: React.FC<{
           onChange={(e) => setMemberLimit(e.target.value)}
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
         />
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">
-          Between 2 and 30 (up to 1000).
-        </p>
       </div>
 
       <div className="space-y-1.5">
@@ -619,7 +603,6 @@ export const CreateCircleView: React.FC<{
           onChange={(e) => setGraceDays(e.target.value)}
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
         />
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">1 to 7 days.</p>
       </div>
 
       <button
@@ -983,7 +966,7 @@ export const CircleDetailView: React.FC<{
       rows: [
         { label: 'Circle', value: circle.name },
         { label: 'Cycle', value: `${progress?.cycle || circle.currentCycle}` },
-        { label: 'Fee', value: '₦0' },
+        { label: 'Fee', value: naira(0) },
       ],
       back: 'circle' as TabName,
       pinLabel: `to ${circle.name}`,
@@ -1003,7 +986,7 @@ export const CircleDetailView: React.FC<{
           amount,
           reference: res.contribution?.id || 'CONTRIB',
           status: 'COMPLETED',
-          fee: '₦0',
+          fee: naira(0),
           details: [
             { label: 'Circle', value: circle.name },
             { label: 'Cycle', value: String(res.contribution?.cycle || '') },
@@ -1229,44 +1212,24 @@ export const CircleDetailView: React.FC<{
               </span>
             </div>
 
-            {circle.status === 'CANCELLED' ? (
-              <div className="rounded-xl surface-muted px-4 py-3 text-xs text-[var(--c-muted)] flex items-center gap-2">
-                <Ban className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>
-                  This group was cancelled by the admin before the payout draw.
-                </span>
-              </div>
-            ) : circle.status === 'ARCHIVED' ? (
-              <div className="space-y-2.5">
-                <div className="rounded-xl surface-muted px-4 py-3 text-xs text-[var(--c-muted)] flex items-center gap-2">
-                  <Archive className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>
-                    Group closed and archived. All member records are saved in the archive list.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubView('former')}
-                  className="w-full min-h-[44px] rounded-xl surface-muted text-xs font-semibold hover:bg-[var(--c-surface-2)]"
-                >
-                  View saved member archive
-                </button>
-              </div>
+            {circle.status === 'CANCELLED' ? null : circle.status === 'ARCHIVED' ? (
+              <button
+                type="button"
+                onClick={() => setSubView('former')}
+                className="w-full min-h-[44px] rounded-xl surface-muted text-xs font-semibold hover:bg-[var(--c-surface-2)]"
+              >
+                View saved member archive
+              </button>
             ) : circle.status === 'COMPLETED' &&
               circle.lifecycle?.completion?.eligibleForEndPrompt ? (
-              <div className="space-y-2.5">
-                <div className="rounded-xl surface-muted px-4 py-3 text-xs text-[var(--c-text)] leading-relaxed">
-                  All cycles finished, every member collected their payout, and all financial commitments are settled. Open Group Chat to choose <strong>Join again</strong> or <strong>Exit group</strong>.
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSubView('chat')}
-                  className="btn-primary w-full min-h-[46px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  Open group chat to decide
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setSubView('chat')}
+                className="btn-primary w-full min-h-[46px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
+              >
+                <MessageSquare className="w-4 h-4" />
+                Open group chat to decide
+              </button>
             ) : !circle.isMember && circle.status === 'FILLING' ? (
               <button
                 type="button"
@@ -1299,11 +1262,6 @@ export const CircleDetailView: React.FC<{
                       : 'Waiting for payout order draw.'}
               </div>
             )}
-
-            <p className="text-xs text-[var(--c-muted)]">
-              Paying after the {circle.graceDays}-day grace period lowers your
-              Ajo Score.
-            </p>
           </div>
 
           <button
@@ -1524,16 +1482,11 @@ export const CircleDetailView: React.FC<{
               <div className="space-y-1 pb-1">
                 {(
                   [
-                    [
-                      'schedule',
-                      'Schedule',
-                      'Your collection date and cycle calendar',
-                      Calendar,
-                    ],
-                    ['members', 'Members', 'Usernames and Ajo Scores', Users],
-                    ['info', 'Group info', 'Amount, rules and dates', Info],
+                    ['schedule', 'Schedule', Calendar],
+                    ['members', 'Members', Users],
+                    ['info', 'Group info', Info],
                   ] as const
-                ).map(([view, title, sub, Icon]) => (
+                ).map(([view, title, Icon]) => (
                   <button
                     key={view}
                     type="button"
@@ -1541,15 +1494,12 @@ export const CircleDetailView: React.FC<{
                       setMenuOpen(false);
                       setSubView(view);
                     }}
-                    className="w-full text-left p-2.5 rounded-xl flex items-start gap-3 hover:bg-[var(--c-surface-2)]"
+                    className="w-full text-left p-2.5 rounded-xl flex items-center gap-3 hover:bg-[var(--c-surface-2)]"
                   >
                     <div className="w-8 h-8 rounded-lg surface-muted flex items-center justify-center text-[var(--c-lilac)] shrink-0">
                       <Icon className="w-4 h-4" />
                     </div>
-                    <div>
-                      <div className="text-xs font-bold">{title}</div>
-                      <div className="text-[11px] text-[var(--c-muted)]">{sub}</div>
-                    </div>
+                    <div className="text-xs font-bold">{title}</div>
                   </button>
                 ))}
               </div>
@@ -1561,17 +1511,12 @@ export const CircleDetailView: React.FC<{
                       setMenuOpen(false);
                       setSubView('admin');
                     }}
-                    className="w-full text-left p-2.5 rounded-xl flex items-start gap-3 hover:bg-[var(--c-surface-2)]"
+                    className="w-full text-left p-2.5 rounded-xl flex items-center gap-3 hover:bg-[var(--c-surface-2)]"
                   >
                     <div className="w-8 h-8 rounded-lg surface-muted flex items-center justify-center text-[var(--c-lilac)] shrink-0">
                       <SlidersHorizontal className="w-4 h-4" />
                     </div>
-                    <div>
-                      <div className="text-xs font-bold">Admin tools</div>
-                      <div className="text-[11px] text-[var(--c-muted)]">
-                        Only the admin sees this
-                      </div>
-                    </div>
+                    <div className="text-xs font-bold">Admin tools</div>
                   </button>
                 </div>
               )}
@@ -1613,12 +1558,6 @@ export const CircleDetailView: React.FC<{
                     Pay now
                   </button>
                 )}
-            </div>
-          )}
-
-          {circle.drawnAt && (
-            <div className="surface-muted rounded-xl px-4 py-2.5 text-center text-[11px] text-[var(--c-muted)]">
-              Draw complete. Open the menu (⋮) and tap Schedule to see your turn.
             </div>
           )}
 
@@ -1666,14 +1605,9 @@ export const CircleDetailView: React.FC<{
                 data-testid="end-of-cycle-chat-prompt"
                 className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5 border border-emerald-500/35"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    All cycles &amp; payouts settled
-                  </div>
-                  <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                    Every member has collected their funds and all financial commitments are settled. Each member chooses <strong>Join again</strong> or <strong>Exit group</strong>, and the admin accepts last to close and archive this group.
-                  </p>
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  All cycles &amp; payouts settled
                 </div>
 
                 <div className="divide-y divide-[var(--c-border)] border-t border-b border-[var(--c-border)]">
@@ -1740,7 +1674,7 @@ export const CircleDetailView: React.FC<{
                     </div>
                     {circle.lifecycle.myDecision && (
                       <p className="text-[11px] text-[var(--c-muted)]">
-                        Your choice ({circle.lifecycle.myDecision === 'JOIN_AGAIN' ? 'Join again' : 'Exit group'}) is saved. Waiting for the admin to accept last and close the group.
+                        Choice saved: {circle.lifecycle.myDecision === 'JOIN_AGAIN' ? 'Join again' : 'Exit group'}.
                       </p>
                     )}
                   </div>
@@ -1961,11 +1895,6 @@ export const CircleDetailView: React.FC<{
               })}
             </div>
           </section>
-
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-            Your payout is released when every member has paid that cycle. Only
-            you and the admin can see your position.
-          </div>
         </div>
       )}
 
@@ -2092,10 +2021,6 @@ export const CircleDetailView: React.FC<{
               </div>
             )}
           </div>
-
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-            Members can see each other&apos;s usernames, autonomous Agent badges, and separate Human / Agent Scores. Collection dates and payment status stay private.
-          </div>
         </div>
       )}
 
@@ -2142,11 +2067,6 @@ export const CircleDetailView: React.FC<{
               </div>
             ))}
           </div>
-
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-            Paying after the grace period lowers your Ajo Score. Your payout is
-            released when every member has paid that cycle.
-          </div>
         </div>
       )}
 
@@ -2178,9 +2098,8 @@ export const CircleDetailView: React.FC<{
                     Waiting
                   </span>
                 </div>
-                <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                  {circle.members.length} of {circle.memberLimit} members have
-                  joined. You can set the payout order once the group is full.
+                <p className="text-xs text-[var(--c-muted)] num">
+                  {circle.members.length} of {circle.memberLimit} joined
                 </p>
                 <div className="h-2 rounded-full surface-muted overflow-hidden">
                   <div
@@ -2206,9 +2125,8 @@ export const CircleDetailView: React.FC<{
                 <h2 className="font-display text-base font-bold">
                   Invite members
                 </h2>
-                <p className="text-xs text-[var(--c-muted)]">
-                  Share your circle name. {circle.memberLimit - circle.members.length}{' '}
-                  more people can join.
+                <p className="text-xs text-[var(--c-muted)] num">
+                  {circle.memberLimit - circle.members.length} spot{circle.memberLimit - circle.members.length === 1 ? '' : 's'} left
                 </p>
                 <button
                   type="button"
@@ -2222,14 +2140,9 @@ export const CircleDetailView: React.FC<{
 
               {circle.lifecycle?.canCancel && (
                 <div className="surface-card rounded-2xl p-5 space-y-3 border border-amber-500/30">
-                  <div className="space-y-1">
-                    <h2 className="font-display text-base font-bold">
-                      Cancel group
-                    </h2>
-                    <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                      Only the admin can cancel this group before the payout draw is completed.
-                    </p>
-                  </div>
+                  <h2 className="font-display text-base font-bold">
+                    Cancel group
+                  </h2>
                   {!cancelConfirmOpen ? (
                     <button
                       type="button"
@@ -2330,10 +2243,6 @@ export const CircleDetailView: React.FC<{
                       Group full
                     </span>
                   </div>
-                  <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                    All {circle.memberLimit} members have joined, so you can set
-                    who collects in each cycle. Members only see their own date.
-                  </p>
 
                   {circle.payoutOrder === 'RANDOM' ? (
                     <>
@@ -2506,14 +2415,9 @@ export const CircleDetailView: React.FC<{
 
               {circle.lifecycle?.canCancel && !circle.drawnAt && (
                 <div className="surface-card rounded-2xl p-5 space-y-3 border border-amber-500/30">
-                  <div className="space-y-1">
-                    <h2 className="font-display text-base font-bold">
-                      Cancel group
-                    </h2>
-                    <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                      Because the payout draw has not been done yet, you can still cancel this group as admin.
-                    </p>
-                  </div>
+                  <h2 className="font-display text-base font-bold">
+                    Cancel group
+                  </h2>
                   {!cancelConfirmOpen ? (
                     <button
                       type="button"
@@ -2551,21 +2455,12 @@ export const CircleDetailView: React.FC<{
                 </div>
               )}
 
-              {circle.drawnAt && circle.status === 'ACTIVE' && (
-                <div className="surface-muted rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-                  Payout draw has been completed — this group can no longer be cancelled.
-                </div>
-              )}
-
               {circle.status === 'COMPLETED' &&
                 circle.lifecycle?.completion?.eligibleForEndPrompt && (
                   <div className="surface-card rounded-2xl p-5 space-y-3">
                     <h2 className="font-display text-base font-bold">
                       Close &amp; archive group
                     </h2>
-                    <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-                      Every member chooses Join again or Exit in the group chat first. The admin accepts last to close and save members&apos; info to the archive list.
-                    </p>
                     <button
                       type="button"
                       onClick={() => setSubView('chat')}
@@ -2616,7 +2511,7 @@ export const CircleDetailView: React.FC<{
 
           {former.length === 0 ? (
             <div className="surface-card rounded-2xl p-5 text-xs text-[var(--c-muted)]">
-              No archived member records yet. Records are saved here when the admin closes a completed group.
+              No archived member records yet.
             </div>
           ) : (
             <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -2666,10 +2561,6 @@ export const CircleDetailView: React.FC<{
               ))}
             </div>
           )}
-
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-            Once all cycles finish, payouts are collected, and financial commitments are settled, the admin accepts last to close the group and save each member&apos;s username, payout turn, totals, decision, and final Ajo Score here.
-          </div>
         </div>
       )}
     </div>

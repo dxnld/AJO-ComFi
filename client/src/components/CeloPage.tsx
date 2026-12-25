@@ -326,11 +326,6 @@ export const CeloDepositPanel: React.FC<{
           )}
         </div>
 
-        <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-          Have USD₮ on Celo? Preview a live Textile FX swap into cNGN, then
-          send the received cNGN directly to your AJO deposit address below.
-        </p>
-
         <form onSubmit={handlePreviewQuote} className="flex gap-2">
           <input
             type="number"
@@ -393,10 +388,6 @@ export const CeloDepositPanel: React.FC<{
         <h2 className="font-display text-base font-bold">
           Your cNGN deposit address
         </h2>
-        <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-          Send cNGN on {celoStatus.network} to this address. Confirmed
-          transfers credit your Naira balance automatically at 1:1.
-        </p>
 
         {!celoStatus.depositConfigured ? (
           <div className="rounded-xl surface-muted p-3.5 text-xs text-[var(--c-muted)] leading-relaxed">
@@ -491,11 +482,30 @@ export const CryptoWithdrawPanel: React.FC<{
   onNotify,
 }) => {
   const routes = getCryptoRoutes(celoStatus);
-  const [selectedRouteId, setSelectedRouteId] = useState<string>(
-    routes[0]?.id || 'base_usdc',
-  );
+  const pickDefaultRouteId = () => {
+    const rec = celoStatus?.recommendedRouteId;
+    if (rec && routes.some((r) => r.id === rec)) return rec;
+    return (
+      routes.find((r) => r.payoutReady)?.id ||
+      routes.find((r) => r.id === 'celo_usdc')?.id ||
+      routes[0]?.id ||
+      'celo_usdc'
+    );
+  };
+  const [selectedRouteId, setSelectedRouteId] = useState<string>(pickDefaultRouteId);
+  const [hasUserPickedRoute, setHasUserPickedRoute] = useState(false);
+
+  useEffect(() => {
+    if (hasUserPickedRoute) return;
+    const nextDefault = pickDefaultRouteId();
+    if (nextDefault && nextDefault !== selectedRouteId) {
+      setSelectedRouteId(nextDefault);
+    }
+  }, [celoStatus?.recommendedRouteId, celoStatus?.routes, hasUserPickedRoute]);
+
   const selectedRoute =
     routes.find((r) => r.id === selectedRouteId) || routes[0];
+  const readyRoute = routes.find((r) => r.payoutReady);
 
   const [toAddress, setToAddress] = useState('');
   const [amount, setAmount] = useState('');
@@ -576,7 +586,7 @@ export const CryptoWithdrawPanel: React.FC<{
           value: `${selectedRoute.network} (Chain ${selectedRoute.chainId})`,
         },
         { label: 'Destination', value: shortAddr },
-        { label: 'Fee', value: '₦0' },
+        { label: 'Fee', value: naira(0) },
         { label: 'You receive', value: formattedCrypto },
       ],
       back: backTab,
@@ -615,7 +625,7 @@ export const CryptoWithdrawPanel: React.FC<{
           amountDisplay: sentCrypto,
           reference: res.reference,
           status: res.status || 'COMPLETED',
-          fee: '₦0',
+          fee: naira(0),
           details: [
             {
               label: 'Network',
@@ -648,10 +658,6 @@ export const CryptoWithdrawPanel: React.FC<{
           <div className="num text-3xl font-extrabold mt-0.5">
             {formatUsdc(heldUsdc)}
           </div>
-          <p className="text-[11px] text-emerald-100/80 mt-1">
-            Withdraw directly to any 0x wallet on Base, Arbitrum, Polygon,
-            Optimism, or Celo — no conversion through cNGN required.
-          </p>
         </div>
 
         {onNavigate && (
@@ -701,7 +707,10 @@ export const CryptoWithdrawPanel: React.FC<{
                   <button
                     key={route.id}
                     type="button"
-                    onClick={() => setSelectedRouteId(route.id)}
+                    onClick={() => {
+                      setHasUserPickedRoute(true);
+                      setSelectedRouteId(route.id);
+                    }}
                     className={`rounded-xl px-3 py-2 text-left border transition-colors ${
                       active
                         ? 'border-[var(--c-accent)] bg-emerald-500/15'
@@ -711,8 +720,14 @@ export const CryptoWithdrawPanel: React.FC<{
                     <div className="text-xs font-bold">
                       {route.shortNetwork} · {route.symbol}
                     </div>
-                    <div className="text-[10px] text-[var(--c-muted)] mt-0.5 truncate">
-                      Chain {route.chainId}
+                    <div
+                      className={`text-[10px] mt-0.5 truncate ${
+                        route.payoutReady
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-[var(--c-muted)]'
+                      }`}
+                    >
+                      {route.payoutReady ? 'Instant payout ready' : `Chain ${route.chainId}`}
                     </div>
                   </button>
                 );
@@ -731,7 +746,10 @@ export const CryptoWithdrawPanel: React.FC<{
                   <button
                     key={route.id}
                     type="button"
-                    onClick={() => setSelectedRouteId(route.id)}
+                    onClick={() => {
+                      setHasUserPickedRoute(true);
+                      setSelectedRouteId(route.id);
+                    }}
                     className={`rounded-xl px-3 py-2 text-left border transition-colors ${
                       active
                         ? 'border-[var(--c-accent)] bg-emerald-500/15'
@@ -741,8 +759,14 @@ export const CryptoWithdrawPanel: React.FC<{
                     <div className="text-xs font-bold">
                       {route.shortNetwork} · {route.symbol}
                     </div>
-                    <div className="text-[10px] text-[var(--c-muted)] mt-0.5 truncate">
-                      Chain {route.chainId}
+                    <div
+                      className={`text-[10px] mt-0.5 truncate ${
+                        route.payoutReady
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-[var(--c-muted)]'
+                      }`}
+                    >
+                      {route.payoutReady ? 'Instant payout ready' : `Chain ${route.chainId}`}
                     </div>
                   </button>
                 );
@@ -770,6 +794,14 @@ export const CryptoWithdrawPanel: React.FC<{
                 {selectedRoute.tokenAddress.slice(-6)}
               </a>
             </div>
+            {celoStatus.withdrawConfigured &&
+              selectedRoute.payoutReady === false && (
+                <p className="text-[11px] text-amber-400 pt-1 leading-relaxed">
+                  {readyRoute
+                    ? `Treasury liquidity or gas on ${selectedRoute.shortNetwork} is currently empty — select ${readyRoute.shortNetwork} · ${readyRoute.symbol} for instant withdrawal.`
+                    : `Treasury liquidity or gas on ${selectedRoute.shortNetwork} is currently empty.`}
+                </p>
+              )}
           </div>
         )}
       </section>
@@ -1271,10 +1303,30 @@ export const UsdcReceivePanel: React.FC<{
   const [walletAmount, setWalletAmount] = useState('10');
 
   const routes: EvmDepositRouteInfo[] = getCryptoRoutes(celoStatus);
+  const pickDefaultReceiveRouteId = () => {
+    const rec = celoStatus?.recommendedRouteId;
+    if (rec && routes.some((r) => r.id === rec)) return rec;
+    return (
+      routes.find((r) => r.payoutReady)?.id ||
+      routes.find((r) => r.id === 'celo_usdc')?.id ||
+      routes[0]?.id ||
+      'celo_usdc'
+    );
+  };
 
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
-    routes[0]?.id || 'base_usdc',
+    pickDefaultReceiveRouteId,
   );
+  const [hasUserPickedRoute, setHasUserPickedRoute] = useState(false);
+
+  useEffect(() => {
+    if (hasUserPickedRoute) return;
+    const nextDefault = pickDefaultReceiveRouteId();
+    if (nextDefault && nextDefault !== selectedRouteId) {
+      setSelectedRouteId(nextDefault);
+    }
+  }, [celoStatus?.recommendedRouteId, celoStatus?.routes, hasUserPickedRoute]);
+
   const selectedRoute =
     routes.find((r) => r.id === selectedRouteId) || routes[0];
 
@@ -1325,6 +1377,7 @@ export const UsdcReceivePanel: React.FC<{
       const res = await apiCall<{
         scanned: boolean;
         creditedCount: number;
+        sweptCount?: number;
         transfers: CeloTransferItem[];
       }>('/celo/scan', { method: 'POST' });
       if (Array.isArray(res.transfers)) {
@@ -1335,9 +1388,20 @@ export const UsdcReceivePanel: React.FC<{
         );
       }
       if (onRefresh) await onRefresh();
+      const parts: string[] = [];
+      if (res.creditedCount > 0) {
+        parts.push(
+          `Credited ${res.creditedCount} new stablecoin deposit${res.creditedCount > 1 ? 's' : ''} to your USDC balance`,
+        );
+      }
+      if (res.sweptCount && res.sweptCount > 0) {
+        parts.push(
+          `swept ${res.sweptCount} deposit${res.sweptCount > 1 ? 's' : ''} to treasury`,
+        );
+      }
       onNotify?.(
-        res.creditedCount > 0
-          ? `Credited ${res.creditedCount} new stablecoin deposit${res.creditedCount > 1 ? 's' : ''} to your USDC balance`
+        parts.length > 0
+          ? parts.join(' · ')
           : 'Checked Base, Arbitrum, Polygon, Optimism & Celo — no new confirmed deposits yet',
       );
     } catch (e: any) {
@@ -1434,10 +1498,6 @@ export const UsdcReceivePanel: React.FC<{
           <div className="num text-3xl font-extrabold mt-0.5">
             {formatUsdc(wallet?.usdcBalance)}
           </div>
-          <p className="text-[11px] text-emerald-100/80 mt-1">
-            USDC, USDT (Celo) &amp; cUSD deposits consolidate 1:1 into your USDC
-            balance until you convert to Naira.
-          </p>
         </div>
 
         {onConvert && Number(wallet?.usdcBalance || 0) > 0 && (
@@ -1475,7 +1535,10 @@ export const UsdcReceivePanel: React.FC<{
                   <button
                     key={route.id}
                     type="button"
-                    onClick={() => setSelectedRouteId(route.id)}
+                    onClick={() => {
+                      setHasUserPickedRoute(true);
+                      setSelectedRouteId(route.id);
+                    }}
                     className={`rounded-xl px-3 py-2 text-left border transition-colors ${
                       active
                         ? 'border-[var(--c-accent)] bg-emerald-500/15'
@@ -1505,7 +1568,10 @@ export const UsdcReceivePanel: React.FC<{
                   <button
                     key={route.id}
                     type="button"
-                    onClick={() => setSelectedRouteId(route.id)}
+                    onClick={() => {
+                      setHasUserPickedRoute(true);
+                      setSelectedRouteId(route.id);
+                    }}
                     className={`rounded-xl px-3 py-2 text-left border transition-colors ${
                       active
                         ? 'border-[var(--c-accent)] bg-emerald-500/15'
@@ -1515,22 +1581,22 @@ export const UsdcReceivePanel: React.FC<{
                     <div className="text-xs font-bold">
                       {route.shortNetwork} · {route.symbol}
                     </div>
-                    <div className="text-[10px] text-[var(--c-muted)] mt-0.5 truncate">
-                      {route.channels.join(' · ')}
+                    <div
+                      className={`text-[10px] mt-0.5 truncate ${
+                        route.payoutReady
+                          ? 'text-emerald-400 font-semibold'
+                          : 'text-[var(--c-muted)]'
+                      }`}
+                    >
+                      {route.payoutReady
+                        ? 'Auto-sweep · instant payout'
+                        : route.channels.join(' · ')}
                     </div>
                   </button>
                 );
               })}
           </div>
         </div>
-
-        <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-          From <strong>Bybit</strong>, pick <strong>USDC</strong> on{' '}
-          <strong>Base</strong>, <strong>Arbitrum One</strong>,{' '}
-          <strong>Polygon</strong>, or <strong>Optimism</strong> and send to the
-          address below. From <strong>MiniPay / Valora</strong>, send{' '}
-          <strong>USDC, USDT, or cUSD</strong> on <strong>Celo</strong>.
-        </p>
 
         {!celoStatus.depositConfigured ? (
           <div className="rounded-xl surface-muted p-3.5 text-xs text-[var(--c-muted)] leading-relaxed">
@@ -1721,9 +1787,6 @@ export const UsdcReceivePage: React.FC<{
           <h1 className="font-display text-lg font-bold">
             Deposit USDC / Stablecoins
           </h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            Bybit (Base · Arbitrum · Polygon · Optimism) &amp; MiniPay (Celo)
-          </p>
         </div>
       </div>
 
@@ -1973,11 +2036,6 @@ export const UsdcConvertPage: React.FC<{
         </button>
         <div>
           <h1 className="font-display text-lg font-bold">Convert currency</h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            {isUsdcToNgn
-              ? 'Move USDC into your spendable AJO Naira wallet'
-              : 'Convert spendable Naira into USDC'}
-          </p>
         </div>
       </div>
 
@@ -2101,7 +2159,7 @@ export const UsdcConvertPage: React.FC<{
             <span className="num font-semibold">
               {(isUsdcToNgn ? numAmount >= 0.01 : numAmount >= 100)
                 ? naira(activeQuote.feeNgn)
-                : '₦0'}
+                : naira(0)}
             </span>
           </div>
           <div className="py-3 flex items-center justify-between">
@@ -2114,7 +2172,7 @@ export const UsdcConvertPage: React.FC<{
                 : isUsdcToNgn
                   ? numAmount >= 0.01 && usdcQuote
                     ? naira(usdcQuote.netNgn)
-                    : '₦0'
+                    : naira(0)
                   : numAmount >= 100 && ngnQuote
                     ? formatUsdc(ngnQuote.netUsdc)
                     : '0.00 USDC'}
@@ -2122,12 +2180,6 @@ export const UsdcConvertPage: React.FC<{
           </div>
         </div>
       )}
-
-      <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-        {isUsdcToNgn
-          ? 'Converted Naira goes straight into your AJO wallet balance so you can pay Ajo contributions, transfer to members, or withdraw to your bank.'
-          : 'Converted USDC sits in your USDC balance and can be converted back to Naira anytime.'}
-      </div>
 
       <button
         type="submit"

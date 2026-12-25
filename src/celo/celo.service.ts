@@ -21,8 +21,18 @@ import {
 import {
   evaluateCeloTreasuryReadiness,
   evaluateCryptoWithdrawReadiness,
+  formatTreasuryTxError,
   hasValidTreasuryKey,
 } from './celo-withdraw-guards';
+import {
+  MIN_SWEEP_CNGN,
+  MIN_SWEEP_USD_TOKEN,
+  computeGasTopUpWei,
+  computeRequiredGasWei,
+  deriveDepositSigner,
+  pickRecommendedPayoutRouteId,
+  shouldSweepTokenBalance,
+} from './treasury-sweep';
 
 const ERC20_ABI = [
   'function decimals() view returns (uint8)',
@@ -80,6 +90,12 @@ export function appendAttributionSuffix(
 export class CeloService implements OnModuleInit, OnModuleDestroy {
   private scanTimer?: NodeJS.Timeout;
   private scanning = false;
+  private sweeping = false;
+  private routeReadinessCache: {
+    expiresAt: number;
+    treasuryAddress: string;
+    readyByRouteId: Map<string, boolean>;
+  } | null = null;
 
   constructor(
     private prisma: PrismaService,
@@ -90,6 +106,10 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
     return process.env.CELO_ENABLED !== 'false';
   }
 
+  private invalidateReadinessCache() {
+    this.routeReadinessCache = null;
+  }
+
   private makeProvider(rpcUrl: string, chainId: number): ethers.JsonRpcProvider {
     const req = new ethers.FetchRequest(rpcUrl);
     req.timeout = 6000;
@@ -98,15 +118,17 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
   }
 
   private getTreasuryPublicAddress(): string | null {
+    const key = (process.env.CELO_TREASURY_PRIVATE_KEY || '').trim();
+    if (key) {
+      try {
+        return new ethers.Wallet(key).address;
+      } catch {
+        // fall through to explicit public address if configured
+      }
+    }
     const explicit = (process.env.CELO_TREASURY_ADDRESS || '').trim();
     if (explicit && ethers.isAddress(explicit)) return explicit;
-    const key = (process.env.CELO_TREASURY_PRIVATE_KEY || '').trim();
-    if (!key) return null;
-    try {
-      return new ethers.Wallet(key).address;
-    } catch {
-      return null;
-    }
+    return null;
   }
 
   private getActiveStablecoinRoutes(cfg: ReturnType<CeloService['config']>): EvmDepositRoute[] {
@@ -150,12 +172,74 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
   status() {
     const cfg = this.config();
     const { rpcUrl: _rpc, ...publicStatus } = cfg;
+    const readyMap =
+      this.routeReadinessCache &&
+      this.routeReadinessCache.expiresAt > Date.now() &&
+      this.routeReadinessCache.treasuryAddress === (cfg.treasuryAddress || '')
+        ? this.routeReadinessCache.readyByRouteId
+        : null;
+
     const routes = this.getActiveStablecoinRoutes(cfg).map(
-      ({ rpcUrl: _routeRpc, maxRange: _mr, confirmLag: _cl, initialLookback: _il, refPrefix: _rp, txRail: _tr, ...pub }) => pub,
+      ({ rpcUrl: _routeRpc, maxRange: _mr, confirmLag: _cl, initialLookback: _il, refPrefix: _rp, txRail: _tr, ...pub }) => ({
+        ...pub,
+        ...(readyMap ? { payoutReady: readyMap.get(pub.id) ?? false } : {}),
+      }),
     );
     return {
       ...publicStatus,
       routes,
+      recommendedRouteId: pickRecommendedPayoutRouteId(routes),
+    };
+  }
+
+  async statusWithLiquidity() {
+    const cfg = this.config();
+    if (
+      cfg.enabled &&
+      cfg.withdrawConfigured &&
+      cfg.treasuryAddress &&
+      (!this.routeReadinessCache ||
+        this.routeReadinessCache.expiresAt <= Date.now() ||
+        this.routeReadinessCache.treasuryAddress !== cfg.treasuryAddress)
+    ) {
+      await this.refreshRouteReadiness(cfg).catch(() => {});
+    }
+    return this.status();
+  }
+
+  private async refreshRouteReadiness(cfg: ReturnType<CeloService['config']>) {
+    const treasuryAddr = cfg.treasuryAddress;
+    if (!treasuryAddr) return;
+    const routes = this.getActiveStablecoinRoutes(cfg);
+    const nativeByChain = new Map<number, Promise<bigint | null>>();
+    const readyMap = new Map<string, boolean>();
+
+    await Promise.allSettled(
+      routes.map(async (route) => {
+        const provider = this.makeProvider(route.rpcUrl, route.chainId);
+        let nativePromise = nativeByChain.get(route.chainId);
+        if (!nativePromise) {
+          nativePromise = provider.getBalance(treasuryAddr).catch(() => null);
+          nativeByChain.set(route.chainId, nativePromise);
+        }
+        const token = new ethers.Contract(route.tokenAddress, ERC20_ABI, provider);
+        const [nativeWei, rawTokenBal] = await Promise.all([
+          nativePromise,
+          token.balanceOf(treasuryAddr).catch(() => null),
+        ]);
+        const tokenBal =
+          rawTokenBal !== null
+            ? Number(ethers.formatUnits(rawTokenBal, route.decimals))
+            : 0;
+        const hasGas = nativeWei !== null && nativeWei > 0n;
+        readyMap.set(route.id, hasGas && tokenBal >= cfg.minCryptoWithdraw);
+      }),
+    );
+
+    this.routeReadinessCache = {
+      expiresAt: Date.now() + 20_000,
+      treasuryAddress: treasuryAddr,
+      readyByRouteId: readyMap,
     };
   }
 
@@ -274,9 +358,13 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
       });
     });
 
+    let signerAddress = '';
+    let nativeBal: bigint | null = null;
     try {
       const provider = new ethers.JsonRpcProvider(cfg.rpcUrl);
       const signer = new ethers.Wallet(treasuryKey, provider);
+      signerAddress = signer.address;
+      nativeBal = await provider.getBalance(signer.address).catch(() => null);
       const token = new ethers.Contract(cfg.cngnAddress, ERC20_ABI, signer);
       const decimals = Number(await token.decimals());
       const value = ethers.parseUnits(amount.toFixed(Math.min(6, decimals)), decimals);
@@ -327,7 +415,17 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
           data: { status: 'FAILED' },
         }),
       ]);
-      throw new BadRequestException(err?.shortMessage || 'Celo transfer failed; balance refunded');
+      throw new BadRequestException(
+        signerAddress
+          ? formatTreasuryTxError(err, {
+              signerAddress,
+              shortNetwork: 'Celo',
+              chainId: cfg.chainId,
+              nativeBalanceWei: nativeBal,
+              fallbackMessage: 'Celo transfer failed; balance refunded',
+            })
+          : err?.shortMessage || 'Celo transfer failed; balance refunded',
+      );
     }
   }
 
@@ -401,11 +499,28 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
       });
     });
 
+    let signerAddress = '';
+    let nativeBal: bigint | null = null;
     try {
       const provider = this.makeProvider(activeRoute.rpcUrl, activeRoute.chainId);
       const signer = new ethers.Wallet(treasuryKey, provider);
+      signerAddress = signer.address;
       const token = new ethers.Contract(activeRoute.tokenAddress, ERC20_ABI, signer);
-      const treasuryRawBal = await token.balanceOf(signer.address).catch(() => null);
+      let [treasuryRawBal, fetchedNativeBal] = await Promise.all([
+        token.balanceOf(signer.address).catch(() => null),
+        provider.getBalance(signer.address).catch(() => null),
+      ]);
+      if (
+        treasuryRawBal !== null &&
+        Number(ethers.formatUnits(treasuryRawBal, activeRoute.decimals)) < cleanAmount
+      ) {
+        await this.sweepDepositsToTreasury({ routeId: activeRoute.id }).catch(() => null);
+        [treasuryRawBal, fetchedNativeBal] = await Promise.all([
+          token.balanceOf(signer.address).catch(() => null),
+          provider.getBalance(signer.address).catch(() => null),
+        ]);
+      }
+      nativeBal = fetchedNativeBal;
       if (treasuryRawBal !== null) {
         const treasuryBal = Number(ethers.formatUnits(treasuryRawBal, activeRoute.decimals));
         if (treasuryBal < cleanAmount) {
@@ -414,6 +529,21 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
           e.shortMessage = msg;
           throw e;
         }
+      }
+      if (nativeBal !== null && nativeBal === 0n) {
+        const msg = formatTreasuryTxError(
+          { code: 'INSUFFICIENT_FUNDS', shortMessage: 'insufficient funds for intrinsic transaction cost' },
+          {
+            signerAddress: signer.address,
+            shortNetwork: activeRoute.shortNetwork,
+            chainId: activeRoute.chainId,
+            nativeBalanceWei: nativeBal,
+            fallbackMessage: 'Crypto transfer failed; balance refunded',
+          },
+        );
+        const e: any = new Error(msg);
+        e.shortMessage = msg;
+        throw e;
       }
       const value = ethers.parseUnits(
         cleanAmount.toFixed(Math.min(6, activeRoute.decimals)),
@@ -424,6 +554,7 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
         populated.data = appendAttributionSuffix(populated.data);
       }
       const txResp = await signer.sendTransaction(populated);
+      this.invalidateReadinessCache();
 
       await this.prisma.$transaction([
         this.prisma.celoTransfer.create({
@@ -471,7 +602,15 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
         }),
       ]);
       throw new BadRequestException(
-        err?.shortMessage || 'Crypto transfer failed; balance refunded',
+        signerAddress
+          ? formatTreasuryTxError(err, {
+              signerAddress,
+              shortNetwork: activeRoute.shortNetwork,
+              chainId: activeRoute.chainId,
+              nativeBalanceWei: nativeBal,
+              fallbackMessage: 'Crypto transfer failed; balance refunded',
+            })
+          : err?.shortMessage || 'Crypto transfer failed; balance refunded',
       );
     }
   }
@@ -911,6 +1050,7 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
   async scanDeposits(): Promise<{
     scanned: boolean;
     creditedCount: number;
+    sweptCount?: number;
     confirmedBlock?: number;
   }> {
     if (this.scanning) {
@@ -962,13 +1102,224 @@ export class CeloService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      const sweepRes = await this.sweepDepositsToTreasury().catch(() => null);
+
       return {
         scanned: true,
         creditedCount,
+        ...(sweepRes ? { sweptCount: sweepRes.sweptCount } : {}),
         ...(confirmedBlock > 0 ? { confirmedBlock } : {}),
       };
     } finally {
       this.scanning = false;
+    }
+  }
+
+  async sweepDepositsToTreasury(opts?: { routeId?: string }): Promise<{
+    configured: boolean;
+    busy?: boolean;
+    treasuryAddress?: string;
+    sweptCount: number;
+    swept: Array<{
+      address: string;
+      routeId: string;
+      symbol: string;
+      network: string;
+      amount: number;
+      txHash: string;
+    }>;
+    skippedNeedsGas: Array<{
+      address: string;
+      routeId: string;
+      symbol: string;
+      network: string;
+      amount: number;
+    }>;
+  }> {
+    if (this.sweeping) {
+      return { configured: true, busy: true, sweptCount: 0, swept: [], skippedNeedsGas: [] };
+    }
+    this.sweeping = true;
+    try {
+      const cfg = this.config();
+      const mnemonic = (process.env.CELO_MASTER_MNEMONIC || '').trim();
+      const treasuryKey = (process.env.CELO_TREASURY_PRIVATE_KEY || '').trim();
+      if (!cfg.enabled || !mnemonic || !hasValidTreasuryKey(treasuryKey)) {
+        return { configured: false, sweptCount: 0, swept: [], skippedNeedsGas: [] };
+      }
+
+      const treasuryAddr = new ethers.Wallet(treasuryKey).address;
+      const addresses = await this.prisma.celoAddress.findMany({
+        orderBy: { index: 'asc' },
+      });
+      if (!addresses.length) {
+        return {
+          configured: true,
+          treasuryAddress: treasuryAddr,
+          sweptCount: 0,
+          swept: [],
+          skippedNeedsGas: [],
+        };
+      }
+
+      const routeFilter = (opts?.routeId || '').trim().toLowerCase();
+      const targets: Array<{
+        id: string;
+        chainId: number;
+        shortNetwork: string;
+        symbol: string;
+        tokenAddress: string;
+        decimals: number;
+        rpcUrl: string;
+        minSweep: number;
+      }> = this.getActiveStablecoinRoutes(cfg)
+        .filter((r) => !routeFilter || r.id === routeFilter)
+        .map((r) => ({
+          id: r.id,
+          chainId: r.chainId,
+          shortNetwork: r.shortNetwork,
+          symbol: r.symbol,
+          tokenAddress: r.tokenAddress,
+          decimals: r.decimals,
+          rpcUrl: r.rpcUrl,
+          minSweep: MIN_SWEEP_USD_TOKEN,
+        }));
+
+      if (
+        !routeFilter &&
+        cfg.cngnAddress &&
+        ethers.isAddress(cfg.cngnAddress)
+      ) {
+        targets.push({
+          id: 'celo_cngn',
+          chainId: cfg.chainId,
+          shortNetwork: 'Celo',
+          symbol: 'cNGN',
+          tokenAddress: cfg.cngnAddress,
+          decimals: 6,
+          rpcUrl: cfg.rpcUrl,
+          minSweep: MIN_SWEEP_CNGN,
+        });
+      }
+
+      const swept: Array<{
+        address: string;
+        routeId: string;
+        symbol: string;
+        network: string;
+        amount: number;
+        txHash: string;
+      }> = [];
+      const skippedNeedsGas: Array<{
+        address: string;
+        routeId: string;
+        symbol: string;
+        network: string;
+        amount: number;
+      }> = [];
+
+      for (const target of targets) {
+        if (!target.tokenAddress || !ethers.isAddress(target.tokenAddress)) continue;
+        const provider = this.makeProvider(target.rpcUrl, target.chainId);
+        const treasurySigner = new ethers.Wallet(treasuryKey, provider);
+        const tokenRead = new ethers.Contract(target.tokenAddress, ERC20_ABI, provider);
+        let feeData: ethers.FeeData | null = null;
+
+        for (const row of addresses) {
+          if (row.address.toLowerCase() === treasuryAddr.toLowerCase()) continue;
+          const rawBal: bigint = await tokenRead.balanceOf(row.address).catch(() => 0n);
+          if (!shouldSweepTokenBalance(rawBal, target.decimals, target.minSweep)) {
+            continue;
+          }
+
+          const humanAmount = Number(
+            Number(ethers.formatUnits(rawBal, target.decimals)).toFixed(6),
+          );
+
+          try {
+            if (!feeData) {
+              feeData = await provider.getFeeData().catch(() => null);
+            }
+            const depositSigner = deriveDepositSigner(mnemonic, row.index, provider);
+            const tokenWrite = new ethers.Contract(
+              target.tokenAddress,
+              ERC20_ABI,
+              depositSigner,
+            );
+            const populated = await tokenWrite.transfer.populateTransaction(
+              treasuryAddr,
+              rawBal,
+            );
+            if (target.chainId === CELO_MAINNET_CHAIN_ID && populated.data) {
+              populated.data = appendAttributionSuffix(populated.data);
+            }
+
+            const gasLimit = await provider
+              .estimateGas({ ...populated, from: row.address })
+              .catch(() => 80_000n);
+            const maxFeePerGas =
+              feeData?.maxFeePerGas ?? feeData?.gasPrice ?? 5_000_000_000n;
+            const requiredGasWei = computeRequiredGasWei(gasLimit, maxFeePerGas, 14000);
+
+            const depositGasWei = await provider.getBalance(row.address).catch(() => 0n);
+            if (depositGasWei < requiredGasWei) {
+              const topUpWei = computeGasTopUpWei(depositGasWei, requiredGasWei);
+              const treasuryGasWei = await provider
+                .getBalance(treasuryAddr)
+                .catch(() => 0n);
+              const stipendSendCost = computeRequiredGasWei(21_000n, maxFeePerGas, 13000);
+              if (treasuryGasWei < topUpWei + stipendSendCost) {
+                skippedNeedsGas.push({
+                  address: row.address,
+                  routeId: target.id,
+                  symbol: target.symbol,
+                  network: target.shortNetwork,
+                  amount: humanAmount,
+                });
+                continue;
+              }
+              const topUpTx = await treasurySigner.sendTransaction({
+                to: row.address,
+                value: topUpWei,
+              });
+              await topUpTx.wait(1, 30_000);
+            }
+
+            const sweepTx = await depositSigner.sendTransaction(populated);
+            await sweepTx.wait(1, 30_000);
+            swept.push({
+              address: row.address,
+              routeId: target.id,
+              symbol: target.symbol,
+              network: target.shortNetwork,
+              amount: humanAmount,
+              txHash: sweepTx.hash,
+            });
+          } catch {
+            skippedNeedsGas.push({
+              address: row.address,
+              routeId: target.id,
+              symbol: target.symbol,
+              network: target.shortNetwork,
+              amount: humanAmount,
+            });
+          }
+        }
+      }
+
+      if (swept.length > 0) {
+        this.invalidateReadinessCache();
+      }
+
+      return {
+        configured: true,
+        treasuryAddress: treasuryAddr,
+        sweptCount: swept.length,
+        swept,
+        skippedNeedsGas,
+      };
+    } finally {
+      this.sweeping = false;
     }
   }
 

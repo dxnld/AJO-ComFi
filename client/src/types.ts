@@ -389,6 +389,7 @@ export interface EvmDepositRouteInfo {
   decimals: number;
   explorerUrl: string;
   channels: string[];
+  payoutReady?: boolean;
 }
 
 export interface TreasurySummaryResponse {
@@ -427,6 +428,7 @@ export interface CeloStatus {
   treasuryAddress?: string | null;
   onramperConfigured?: boolean;
   routes?: EvmDepositRouteInfo[];
+  recommendedRouteId?: string | null;
   minWithdraw: number;
   maxWithdraw: number;
   minCryptoWithdraw?: number;

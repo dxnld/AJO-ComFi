@@ -18,9 +18,6 @@ export const PWAInstallButton: React.FC<{
         <div className="surface-card rounded-2xl p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-sm font-bold">Install AJO ComFi app</div>
-            <p className="text-xs text-[var(--c-muted)] mt-0.5">
-              Add to your home screen for quick offline-ready access.
-            </p>
           </div>
           <button
             type="button"

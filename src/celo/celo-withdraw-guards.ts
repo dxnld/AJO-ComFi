@@ -90,3 +90,41 @@ export function evaluateCryptoWithdrawReadiness(opts: {
   }
   return { ok: true };
 }
+
+export function nativeGasSymbolForChain(chainId: number): string {
+  if (chainId === 42220) return 'CELO';
+  if (chainId === 137) return 'POL';
+  return 'ETH';
+}
+
+export function formatTreasuryTxError(
+  err: any,
+  opts: {
+    signerAddress: string;
+    shortNetwork: string;
+    chainId: number;
+    nativeBalanceWei?: bigint | null;
+    fallbackMessage: string;
+  },
+): string {
+  const rawMsg = String(err?.shortMessage || err?.message || '');
+  const isGasError =
+    err?.code === 'INSUFFICIENT_FUNDS' ||
+    /insufficient funds|intrinsic transaction cost|gas required exceeds allowance/i.test(
+      rawMsg,
+    );
+
+  if (isGasError) {
+    const gasSym = nativeGasSymbolForChain(opts.chainId);
+    const shortAddr = `${opts.signerAddress.slice(0, 6)}...${opts.signerAddress.slice(-4)}`;
+    const balText =
+      opts.nativeBalanceWei !== undefined && opts.nativeBalanceWei !== null
+        ? `${Number(ethers.formatEther(opts.nativeBalanceWei)).toFixed(4)} ${gasSym}`
+        : `insufficient ${gasSym}`;
+    const suggested = opts.chainId === 42220 ? '0.05 CELO' : opts.chainId === 137 ? '0.1 POL' : '0.001 ETH';
+    return `Payout wallet (${shortAddr}) holds ${balText} for gas on ${opts.shortNetwork}. Send ~${suggested} to ${opts.signerAddress}; balance refunded.`;
+  }
+
+  return err?.shortMessage || opts.fallbackMessage;
+}
+

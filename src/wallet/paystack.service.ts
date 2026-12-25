@@ -170,12 +170,22 @@ export class PaystackService {
   async initializeTransaction(params: {
     email: string;
     amountNgn: number;
+    currency?: string;
+    chargeAmount?: number;
     reference: string;
     callbackUrl: string;
     channels?: string[];
     metadata?: Record<string, any>;
   }) {
-    const amountKobo = toKobo(params.amountNgn);
+    const currency = (params.currency || 'NGN').trim().toUpperCase();
+    const isZeroDecimal = currency === 'XOF';
+    const rawCharge =
+      typeof params.chargeAmount === 'number' && params.chargeAmount > 0
+        ? params.chargeAmount
+        : params.amountNgn;
+    const amountMinor = isZeroDecimal
+      ? Math.max(1, Math.round(rawCharge))
+      : toKobo(rawCharge);
     const data = await this.request<{
       authorization_url: string;
       access_code: string;
@@ -184,8 +194,8 @@ export class PaystackService {
       method: 'POST',
       body: JSON.stringify({
         email: params.email,
-        amount: amountKobo,
-        currency: 'NGN',
+        amount: amountMinor,
+        currency,
         reference: params.reference,
         callback_url: params.callbackUrl,
         ...(params.channels?.length ? { channels: params.channels } : {}),
@@ -197,7 +207,8 @@ export class PaystackService {
       authorizationUrl: data.authorization_url,
       accessCode: data.access_code,
       reference: data.reference || params.reference,
-      amountKobo,
+      amountKobo: amountMinor,
+      currency,
     };
   }
 

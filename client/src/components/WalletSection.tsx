@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock,
   Coins,
@@ -21,6 +22,8 @@ import {
   Target,
 } from 'lucide-react';
 import { apiCall, naira, shortDate } from '../api';
+import { useCurrency } from '../currency/CurrencyContext';
+import { formatRawNgn } from '../currency/store';
 import {
   BankAccount,
   CeloStatus,
@@ -113,7 +116,7 @@ function receiptFromTx(t: Transaction): ReceiptData {
     fee:
       t.type === 'USDC_CONVERSION' && t.metadata?.feeNgn
         ? naira(Number(t.metadata.feeNgn))
-        : '₦0',
+        : naira(0),
     details: [
       { label: 'Category', value: t.type.replace(/_/g, ' ') },
       ...(usdcDep
@@ -175,6 +178,7 @@ export const WalletSection: React.FC<{
   onNavigate: (tab: TabName) => void;
   onOpenReceipt: (r: ReceiptData) => void;
 }> = ({ wallet, transactions, myCircles, celoStatus, onNavigate, onOpenReceipt }) => {
+  const { currency, formatParts, openPicker } = useCurrency();
   const [hidden, setHidden] = useState(false);
   const [fxRate, setFxRate] = useState<TextileRateInfo | null>(null);
 
@@ -184,7 +188,7 @@ export const WalletSection: React.FC<{
       .catch(() => {});
   }, [wallet.available, wallet.usdcBalance, wallet.escrow]);
 
-  const mask = (v: string) => (hidden ? '₦••••••' : v);
+  const mask = (v: string) => (hidden ? `${currency.symbol}••••••` : v);
   const maskUsdc = (v: string) => (hidden ? '•••• USDC' : v);
 
   const usdcBalance = Number(wallet.usdcBalance || 0);
@@ -240,15 +244,33 @@ export const WalletSection: React.FC<{
           <div className="min-w-0">
             <div className="min-h-[28px] flex items-center">
               <span className="text-xs text-emerald-100/80">
-                Naira balance
+                {currency.code === 'NGN' ? 'Naira balance' : `${currency.code} balance`}
               </span>
             </div>
-            <div className="num text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 break-words">
-              {mask(naira(wallet.available))}
-            </div>
-            <div className="text-[11px] text-emerald-100/75 mt-1 leading-snug">
-              Spendable NGN · circles &amp; transfers
-            </div>
+            {hidden ? (
+              <div className="num text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 break-words">
+                {currency.symbol}••••••
+              </div>
+            ) : (
+              (() => {
+                const parts = formatParts(wallet.available);
+                return (
+                  <div className="num text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 flex items-baseline flex-wrap gap-x-0.5 break-words">
+                    <button
+                      type="button"
+                      onClick={openPicker}
+                      aria-label={`Change currency (currently ${currency.name})`}
+                      title={`Change currency (${currency.code})`}
+                      className="inline-flex items-center gap-0.5 rounded-lg px-1 py-0.5 -ml-1 bg-white/10 hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <span>{parts.symbol}</span>
+                      <ChevronDown className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                    </button>
+                    <span>{parts.value}</span>
+                  </div>
+                );
+              })()
+            )}
           </div>
 
           <div className="min-w-0 border-l border-white/15 pl-4">
@@ -272,11 +294,11 @@ export const WalletSection: React.FC<{
             <div className="num text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 break-words">
               {maskUsdc(formatUsdc(usdcBalance))}
             </div>
-            <div className="text-[11px] text-emerald-100/75 mt-1 leading-snug">
-              {usdcBalance > 0 && indicativeNgn > 0
-                ? `Est. ≈ ${mask(naira(indicativeNgn))} · convert anytime`
-                : 'Base · Arbitrum · Polygon · Celo'}
-            </div>
+            {usdcBalance > 0 && indicativeNgn > 0 && (
+              <div className="text-[11px] text-emerald-100/75 mt-1 leading-snug">
+                ≈ {mask(naira(indicativeNgn))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -412,45 +434,18 @@ export const WalletSection: React.FC<{
         <h2 className="font-display text-base font-bold">Where your money is</h2>
         <div className="surface-card rounded-2xl px-4 divide-y divide-[var(--c-border)]">
           {[
-            [
-              'Naira balance (Available)',
-              'Money you can spend now in NGN',
-              mask(naira(wallet.available)),
-            ],
-            [
-              'USDC balance',
-              'Digital dollars you can convert to Naira anytime',
-              maskUsdc(formatUsdc(usdcBalance)),
-            ],
-            [
-              'Reserved',
-              'Set aside for your next Ajo payments',
-              mask(naira(wallet.escrow)),
-            ],
-            [
-              'Pending',
-              'Withdrawals on the way to your bank',
-              mask(naira(wallet.pending)),
-            ],
-            [
-              'Total contributions',
-              'Paid into all your Ajo groups',
-              mask(naira(totalContrib)),
-            ],
-            [
-              'Total payouts received',
-              'Collected from completed cycles',
-              mask(naira(payoutsReceived)),
-            ],
-          ].map(([title, sub, val]) => (
+            [currency.code === 'NGN' ? 'Naira balance (Available)' : `Balance (${currency.code})`, mask(naira(wallet.available))],
+            ['USDC balance', maskUsdc(formatUsdc(usdcBalance))],
+            ['Reserved', mask(naira(wallet.escrow))],
+            ['Pending', mask(naira(wallet.pending))],
+            ['Total contributions', mask(naira(totalContrib))],
+            ['Total payouts received', mask(naira(payoutsReceived))],
+          ].map(([title, val]) => (
             <div
               key={title}
               className="py-3.5 flex items-center justify-between gap-4"
             >
-              <div>
-                <div className="text-sm font-medium">{title}</div>
-                <div className="text-xs text-[var(--c-muted)]">{sub}</div>
-              </div>
+              <div className="text-sm font-medium">{title}</div>
               <div className="num text-sm font-bold shrink-0">{val}</div>
             </div>
           ))}
@@ -473,10 +468,6 @@ export const WalletSection: React.FC<{
             <div className="min-w-0">
               <div className="text-sm font-semibold">
                 Virtual &amp; Physical AJO Card
-              </div>
-              <div className="text-xs text-[var(--c-muted)]">
-                Spend your available Naira balance once an approved card issuer
-                is connected. Unavailable for now.
               </div>
             </div>
           </div>
@@ -549,6 +540,7 @@ export const FundPage: React.FC<{
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, bad?: boolean) => void;
 }> = ({ user, wallet, celoStatus, onBack, onNavigate, onRefresh, onNotify }) => {
+  const { currency, openPicker } = useCurrency();
   const [method, setMethod] = useState<'bank' | 'card' | 'celo' | 'usdc'>(
     celoStatus?.enabled ? 'usdc' : 'bank',
   );
@@ -567,16 +559,28 @@ export const FundPage: React.FC<{
 
   return (
     <div className="max-w-lg mx-auto space-y-5">
-      <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="w-10 h-10 rounded-full surface-card flex items-center justify-center hover:bg-[var(--c-surface-2)]"
+            aria-label="Back"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <h1 className="font-display text-lg font-bold">Add money</h1>
+        </div>
         <button
           type="button"
-          onClick={onBack}
-          className="w-10 h-10 rounded-full surface-card flex items-center justify-center hover:bg-[var(--c-surface-2)]"
-          aria-label="Back"
+          onClick={openPicker}
+          className="min-h-[36px] rounded-full surface-card px-3 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-[var(--c-surface-2)]"
+          aria-label="Change currency"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <span>{currency.flag}</span>
+          <span>{currency.code}</span>
+          <ChevronDown className="w-3.5 h-3.5 opacity-70" />
         </button>
-        <h1 className="font-display text-lg font-bold">Add money</h1>
       </div>
 
       <div className="space-y-2">
@@ -699,20 +703,12 @@ export const FundPage: React.FC<{
                 <h2 className="font-display text-base font-bold">
                   Paystack deposits
                 </h2>
-                <p className="text-xs text-[var(--c-muted)]">
-                  Bank transfer &amp; debit card top-ups
-                </p>
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full surface-muted text-[11px] font-semibold text-[var(--c-muted)] shrink-0">
               Coming soon
             </span>
           </div>
-          <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-            Paystack deposits are blocked for now while only live digital
-            dollar deposits are active. Use real USDC, USDT, or cUSD to fund
-            your wallet and convert to Naira anytime.
-          </p>
           {celoStatus?.enabled && (
             <button
               type="button"
@@ -746,6 +742,7 @@ export const TransferPage: React.FC<{
   onReviewThenPin,
   onNotify,
 }) => {
+  const { currency, toNgn, openPicker } = useCurrency();
   const [toUsername, setToUsername] = useState('');
   const [lookupName, setLookupName] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
@@ -775,8 +772,11 @@ export const TransferPage: React.FC<{
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(amount);
+    const localNum = Number(amount);
     if (!toUsername.trim()) return onNotify('Enter recipient username', true);
+    if (!(localNum > 0)) return onNotify('Enter a valid amount', true);
+    const num =
+      currency.code === 'NGN' ? localNum : Number(toNgn(localNum).toFixed(2));
     if (!(num >= 1)) return onNotify('Enter a valid amount', true);
 
     const targetLabel = lookupName
@@ -793,7 +793,7 @@ export const TransferPage: React.FC<{
       rows: [
         { label: 'To', value: targetLabel },
         { label: 'Amount', value: naira(num) },
-        { label: 'Fee', value: '₦0' },
+        { label: 'Fee', value: naira(0) },
         ...(note.trim() ? [{ label: 'Note', value: note.trim() }] : []),
         { label: 'Total', value: naira(num) },
       ],
@@ -814,7 +814,7 @@ export const TransferPage: React.FC<{
           amount: num,
           reference: res.reference || res.transactionId,
           status: res.status || 'SUCCESS',
-          fee: '₦0',
+          fee: naira(0),
           details: [{ label: 'To', value: targetLabel }],
           back: 'wallet',
         };
@@ -835,9 +835,6 @@ export const TransferPage: React.FC<{
         </button>
         <div>
           <h1 className="font-display text-lg font-bold">Transfer</h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            Send to another AJO ComFi member
-          </p>
         </div>
       </div>
 
@@ -871,22 +868,31 @@ export const TransferPage: React.FC<{
           placeholder="Recipient username"
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
         />
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">
-          {lookupName ? (
-            <span className="text-emerald-400 font-semibold">{lookupName}</span>
-          ) : (
-            'Check the username before you send.'
-          )}
-        </p>
+        {lookupName && (
+          <p className="text-[11px] text-emerald-400 font-semibold mt-1">
+            {lookupName}
+          </p>
+        )}
       </div>
 
       <div>
-        <label className="block text-xs text-[var(--c-muted)] mb-1.5">
-          Amount (₦)
-        </label>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="block text-xs text-[var(--c-muted)]">
+            Amount ({currency.code})
+          </label>
+          <button
+            type="button"
+            onClick={openPicker}
+            className="text-xs font-semibold text-[var(--c-lilac)] inline-flex items-center gap-1 hover:underline"
+          >
+            <span>{currency.symbol}</span>
+            <ChevronDown className="w-3 h-3" />
+          </button>
+        </div>
         <input
           type="number"
-          min={1}
+          step="any"
+          min={0.01}
           required
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
@@ -895,6 +901,9 @@ export const TransferPage: React.FC<{
         />
         <p className="text-[11px] text-[var(--c-muted)] mt-1 num">
           Available: {naira(wallet.available)}
+          {currency.code !== 'NGN' && Number(amount) > 0
+            ? ` · ≈ ${formatRawNgn(toNgn(Number(amount)))}`
+            : ''}
         </p>
       </div>
 
@@ -943,10 +952,13 @@ export const WithdrawPage: React.FC<{
   onReviewThenPin,
   onNotify,
 }) => {
+  const { currency, fromNgn, toNgn, openPicker } = useCurrency();
   const [method, setMethod] = useState<'bank' | 'crypto'>('bank');
   const [amount, setAmount] = useState('');
 
-  const numAmount = Number(amount || 0);
+  const localAmount = Number(amount || 0);
+  const numAmount =
+    currency.code === 'NGN' ? localAmount : Number(toNgn(localAmount).toFixed(2));
   const fee = numAmount >= 500 ? 0 : 0;
   const receive = Math.max(0, numAmount - fee);
 
@@ -956,7 +968,7 @@ export const WithdrawPage: React.FC<{
       return onNotify('Add your bank account first', true);
     }
     if (!(numAmount >= 500)) {
-      return onNotify('Minimum withdrawal is ₦500', true);
+      return onNotify(`Minimum withdrawal is ${naira(500)}`, true);
     }
     const maskedBank = `${bank.bankName || 'Bank'} ····${bank.accountNumber.slice(-4)}`;
     onReviewThenPin({
@@ -1009,11 +1021,6 @@ export const WithdrawPage: React.FC<{
         </button>
         <div>
           <h1 className="font-display text-lg font-bold">Withdraw</h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            {method === 'crypto'
-              ? 'Send USDC, USDT, or cUSD directly on Base, Arbitrum, Polygon, Optimism, or Celo'
-              : 'Money goes only to your own bank account'}
-          </p>
         </div>
       </div>
 
@@ -1078,9 +1085,6 @@ export const WithdrawPage: React.FC<{
                     <div className="text-sm font-bold">
                       No bank account saved
                     </div>
-                    <div className="text-xs text-[var(--c-muted)]">
-                      Add your own NUBAN account
-                    </div>
                   </>
                 )}
               </div>
@@ -1095,40 +1099,59 @@ export const WithdrawPage: React.FC<{
           </div>
 
           <div>
-            <label className="block text-xs text-[var(--c-muted)] mb-1.5">
-              Amount (₦)
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs text-[var(--c-muted)]">
+                Amount ({currency.code})
+              </label>
+              <button
+                type="button"
+                onClick={openPicker}
+                className="text-xs font-semibold text-[var(--c-lilac)] inline-flex items-center gap-1 hover:underline"
+              >
+                <span>{currency.symbol}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+            </div>
             <input
               type="number"
-              min={500}
-              max={1000000}
+              step="any"
+              min={0.01}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              placeholder="Minimum 500"
+              placeholder={`Minimum ${naira(500)}`}
               className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
             />
             <p className="text-[11px] text-[var(--c-muted)] mt-1 num">
               Available: {naira(wallet.available)}
+              {currency.code !== 'NGN' && localAmount > 0
+                ? ` · ≈ ${formatRawNgn(numAmount)}`
+                : ''}
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
             {(
               [
-                ['Quarter', Math.floor(wallet.available * 0.25)],
-                ['Half', Math.floor(wallet.available * 0.5)],
-                ['All', Math.floor(wallet.available)],
+                ['Quarter', wallet.available * 0.25],
+                ['Half', wallet.available * 0.5],
+                ['All', wallet.available],
               ] as const
-            ).map(([label, val]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setAmount(val > 0 ? String(val) : '')}
-                className="min-h-[36px] rounded-full surface-card px-4 text-xs font-semibold hover:bg-[var(--c-surface-2)]"
-              >
-                {label}
-              </button>
-            ))}
+            ).map(([label, valNgn]) => {
+              const valLocal =
+                currency.code === 'NGN'
+                  ? Math.floor(valNgn)
+                  : Number(fromNgn(valNgn).toFixed(currency.decimals === 0 ? 0 : 2));
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setAmount(valLocal > 0 ? String(valLocal) : '')}
+                  className="min-h-[36px] rounded-full surface-card px-4 text-xs font-semibold hover:bg-[var(--c-surface-2)]"
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="surface-card rounded-2xl px-4 divide-y divide-[var(--c-border)] text-sm">
@@ -1140,11 +1163,6 @@ export const WithdrawPage: React.FC<{
               <span className="text-[var(--c-muted)]">You will receive</span>
               <span className="num font-bold">{naira(receive)}</span>
             </div>
-          </div>
-
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-            Withdrawals take a short time to reach your bank. You can follow the
-            status under Transactions.
           </div>
 
           <button
@@ -1270,9 +1288,6 @@ export const BankAccountPage: React.FC<{
         </button>
         <div>
           <h1 className="font-display text-lg font-bold">Bank account</h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            Where your Paystack bank withdrawals are sent
-          </p>
         </div>
       </div>
 
@@ -1339,11 +1354,11 @@ export const BankAccountPage: React.FC<{
             </button>
           )}
         </div>
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">
-          {bankCode === '001'
-            ? 'Test bank 001: enter 0000000000 and click Verify name'
-            : '10-digit NUBAN account number'}
-        </p>
+        {bankCode === '001' && (
+          <p className="text-[11px] text-[var(--c-muted)] mt-1">
+            Test bank 001: enter 0000000000 and click Verify name
+          </p>
+        )}
       </div>
 
       <div>
@@ -1367,18 +1382,9 @@ export const BankAccountPage: React.FC<{
 
       <div className="surface-card rounded-2xl p-4 flex items-center gap-3">
         <Check className="w-4 h-4 text-[var(--c-lilac)] shrink-0" />
-        <div>
-          <div className="text-xs font-bold uppercase">
-            {accountName || user.displayName}
-          </div>
-          <div className="text-[11px] text-[var(--c-muted)]">
-            Matches your profile name ({user.displayName})
-          </div>
+        <div className="text-xs font-bold uppercase">
+          {accountName || user.displayName}
         </div>
-      </div>
-
-      <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-        The account name must match the name on your AJO ComFi profile.
       </div>
 
       <button

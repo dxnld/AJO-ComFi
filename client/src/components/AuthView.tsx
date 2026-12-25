@@ -44,6 +44,7 @@ export const AuthView: React.FC<Props> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
@@ -55,7 +56,6 @@ export const AuthView: React.FC<Props> = ({
   }, [resendSec]);
 
   const normalizedEmail = () => email.trim().toLowerCase();
-
   const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
   const resetAuth = (nextView: typeof view) => {
@@ -72,15 +72,22 @@ export const AuthView: React.FC<Props> = ({
     if (!isValidEmail(cleanEmail)) {
       return onNotify('Enter a valid email address', true);
     }
+
     setBusy(true);
     try {
-      const res = await apiCall<{ sent: boolean; demoCode?: string }>(
-        '/auth/send-otp',
-        {
-          method: 'POST',
-          body: JSON.stringify({ email: cleanEmail }),
-        },
-      );
+      const res = await apiCall<{
+        sent: boolean;
+        channel: 'email' | 'whatsapp' | 'phone';
+        demoCode?: string;
+      }>('/auth/onboarding-assistant/draft-send', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: cleanEmail,
+          channel: 'email',
+          displayHint: displayName.trim() || undefined,
+        }),
+      });
+
       setDevOtpHint(res.demoCode || null);
       setOtpSent(true);
       setOtpVerified(false);
@@ -108,7 +115,7 @@ export const AuthView: React.FC<Props> = ({
     try {
       await apiCall('/auth/verify-otp', {
         method: 'POST',
-        body: JSON.stringify({ email: normalizedEmail(), code }),
+        body: JSON.stringify({ email: normalizedEmail(), channel: 'email', code }),
       });
       setOtpVerified(true);
       onNotify('Email verified');
@@ -287,16 +294,14 @@ export const AuthView: React.FC<Props> = ({
         </button>
       </div>
 
-      <main className="w-full max-w-md mx-auto my-auto py-8">
+      <main className="w-full max-w-md mx-auto my-auto py-6 space-y-5">
+
         {view === 'login' && (
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight">
                 Welcome back
               </h1>
-              <p className="text-sm text-[var(--c-muted)] mt-1">
-                Log in with your email and PIN to open your wallet.
-              </p>
             </div>
 
             <div>
@@ -352,21 +357,16 @@ export const AuthView: React.FC<Props> = ({
               </div>
             </div>
 
-            <label className="flex items-center justify-between gap-3 py-1 cursor-pointer select-none min-h-[44px]">
-              <span className="flex items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  data-testid="remember-me-checkbox"
-                  className="w-4 h-4 rounded border-[var(--c-border)] accent-[var(--c-accent)] cursor-pointer"
-                />
-                <span className="text-xs font-medium text-[var(--c-text)]">
-                  Remember me
-                </span>
-              </span>
-              <span className="text-[11px] text-[var(--c-muted)]">
-                Stay signed in on this device
+            <label className="flex items-center gap-2.5 py-1 cursor-pointer select-none min-h-[44px]">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                data-testid="remember-me-checkbox"
+                className="w-4 h-4 rounded border-[var(--c-border)] accent-[var(--c-accent)] cursor-pointer"
+              />
+              <span className="text-xs font-medium text-[var(--c-text)]">
+                Remember me
               </span>
             </label>
 
@@ -425,13 +425,13 @@ export const AuthView: React.FC<Props> = ({
         )}
 
         {view === 'join1' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight">
                 Create your account
               </h1>
               <p className="text-sm text-[var(--c-muted)] mt-1.5 leading-relaxed">
-                Enter your email address. We will send you a 6-digit verification code.
+                Enter your email to get an OTP.
               </p>
             </div>
 
@@ -450,9 +450,6 @@ export const AuthView: React.FC<Props> = ({
                   className="w-full min-h-[48px] rounded-xl surface-card pl-10 pr-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
                 />
               </div>
-              <p className="text-[11px] text-[var(--c-muted)] mt-1.5">
-                You can add your phone number later inside Account &gt; Profile.
-              </p>
             </div>
 
             <button
@@ -462,13 +459,13 @@ export const AuthView: React.FC<Props> = ({
               className="btn-primary w-full min-h-[48px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Mail className="w-4 h-4" />
-              {busy ? 'Sending...' : 'Send code'}
+              {busy ? 'Sending...' : 'Send code to email'}
             </button>
           </div>
         )}
 
         {view === 'join2' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight">
                 Enter the code
@@ -542,11 +539,6 @@ export const AuthView: React.FC<Props> = ({
               <CheckCircle2 className="w-4 h-4" />
               {busy ? 'Verifying...' : 'Verify'}
             </button>
-
-            <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-              Check your inbox or spam folder, then wait a minute before asking
-              for a new code. Never share this code with anyone.
-            </div>
           </div>
         )}
 
@@ -556,9 +548,6 @@ export const AuthView: React.FC<Props> = ({
               <h1 className="font-display text-3xl font-extrabold tracking-tight">
                 Set up your profile
               </h1>
-              <p className="text-sm text-[var(--c-muted)] mt-1">
-                Email verified. Last step.
-              </p>
             </div>
 
             <div>
@@ -574,9 +563,6 @@ export const AuthView: React.FC<Props> = ({
                 placeholder="As on your bank account"
                 className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
               />
-              <p className="text-[11px] text-[var(--c-muted)] mt-1">
-                Withdrawals only go to a bank account in this name.
-              </p>
             </div>
 
             <div>
@@ -592,9 +578,6 @@ export const AuthView: React.FC<Props> = ({
                 placeholder="e.g. amina_k"
                 className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
               />
-              <p className="text-[11px] text-[var(--c-muted)] mt-1">
-                Friends use this to send you money.
-              </p>
             </div>
 
             <div>
@@ -623,15 +606,6 @@ export const AuthView: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="surface-card rounded-2xl p-4 flex items-start gap-3 text-xs text-[var(--c-muted)] leading-relaxed">
-              <Shield className="w-4 h-4 text-[var(--c-lilac)] shrink-0 mt-0.5" />
-              <span>
-                You start on <strong className="text-[var(--c-text)]">Tier 1</strong>:
-                up to ₦50,000 per transfer. Add your phone number or BVN/NIN later
-                to raise your limits.
-              </span>
-            </div>
-
             <button
               type="submit"
               disabled={busy}
@@ -648,9 +622,6 @@ export const AuthView: React.FC<Props> = ({
               <h1 className="font-display text-2xl font-extrabold tracking-tight">
                 Reset your PIN
               </h1>
-              <p className="text-sm text-[var(--c-muted)] mt-1">
-                Verify your email address, then pick a new 6-digit PIN.
-              </p>
             </div>
 
             <div>
@@ -730,9 +701,6 @@ export const AuthView: React.FC<Props> = ({
                     {busy ? 'Verifying...' : 'Verify'}
                   </button>
                 </div>
-                <p className="text-[11px] text-[var(--c-muted)]">
-                  Check your inbox or spam folder for the 6-digit code.
-                </p>
               </div>
             )}
 

@@ -29,8 +29,9 @@ import {
 } from './remember-cookie';
 
 class RegisterDto {
+  @IsOptional()
   @IsEmail()
-  email!: string;
+  email?: string;
 
   @IsOptional()
   @IsString()

@@ -87,8 +87,8 @@ export const LendingSection: React.FC<{
           </h2>
           <p className="mt-2 text-xs sm:text-sm text-[var(--c-muted)] max-w-xs leading-relaxed">
             {disabledByFlag
-              ? 'P2P lending opens after the closed beta. You need an Ajo Score of 600 or more to participate.'
-              : `You need an Ajo Score of ${status.minScore} or more. Yours is ${user.ajoScore}. Pay your contributions on time to raise it.`}
+              ? 'Opens after beta (600+ Ajo Score required).'
+              : `Requires Ajo Score ${status.minScore}+. Yours is ${user.ajoScore}.`}
           </p>
         </div>
 
@@ -192,9 +192,6 @@ export const LendingSection: React.FC<{
       <div className="wallet-hero rounded-2xl p-5 space-y-1">
         <p className="text-xs text-emerald-100/80">Your Ajo Score</p>
         <div className="num text-3xl font-extrabold">{user.ajoScore}</div>
-        <p className="text-xs text-emerald-100/85">
-          You qualify for P2P lending
-        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -571,14 +568,6 @@ export const RequestLoanPage: React.FC<{
           onChange={(e) => setInterestRate(e.target.value)}
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
         />
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">
-          Lenders see this with your Ajo Score.
-        </p>
-      </div>
-
-      <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-        Lenders can see your Ajo Score and your repayment history. Late
-        repayment lowers your score.
       </div>
 
       <button
@@ -705,11 +694,6 @@ export const OfferLendPage: React.FC<{
           onChange={(e) => setTermDays(e.target.value)}
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
         />
-      </div>
-
-      <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-        The money is held until a borrower accepts. A small share of the
-        interest goes to AJO ComFi.
       </div>
 
       <button

@@ -13,6 +13,7 @@ import { AuthService } from './auth.service';
 
 import { OtpController } from './auth/otp.controller';
 import { OtpService } from './auth/otp.service';
+import { OnboardingAgentService } from './auth/onboarding-agent.service';
 
 import { WalletController } from './wallet/wallet.controller';
 import { WalletService } from './wallet/wallet.service';
@@ -52,6 +53,8 @@ import { BeeAgentsController } from './bee-agents/bee-agents.controller';
 import { BeeAgentsService } from './bee-agents/bee-agents.service';
 import { VideoCallController } from './video-calls/video-call.controller';
 import { VideoCallGateway } from './video-calls/video-call.gateway';
+import { FxController } from './fx/fx.controller';
+import { FxService } from './fx/fx.service';
 
 const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
 
@@ -93,6 +96,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     NeonController,
     BeeAgentsController,
     VideoCallController,
+    FxController,
   ],
 
   providers: [
@@ -100,6 +104,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     PinGuard,
     AuthService,
     OtpService,
+    OnboardingAgentService,
     PaystackService,
     WalletService,
     CommunityService,
@@ -114,6 +119,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     NeonService,
     BeeAgentsService,
     VideoCallGateway,
+    FxService,
   ],
 })
 export class AppModule {}

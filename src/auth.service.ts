@@ -139,39 +139,51 @@ export class AuthService implements OnModuleInit {
   }
 
   async register(
-    email: string,
+    email: string | undefined,
     username: string,
     displayName: string,
     pin: string,
     phone?: string,
   ) {
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = email?.trim().toLowerCase() || undefined;
     const cleanUsername = username.trim().toLowerCase();
     const cleanPhone = phone?.trim() || undefined;
 
+    if (!cleanEmail && !cleanPhone) {
+      throw new BadRequestException(
+        'Email address or WhatsApp phone number is required.',
+      );
+    }
+
+    const verifyTarget = cleanEmail || cleanPhone!;
+    const recentCutoff = new Date(Date.now() - 15 * 60 * 1000);
     const verifiedOtp = await this.prisma.otp.findFirst({
-      where: { phone: cleanEmail, verified: true },
+      where: {
+        phone: verifyTarget,
+        verified: true,
+        createdAt: { gte: recentCutoff },
+      },
       orderBy: { createdAt: 'desc' },
     });
 
     if (!verifiedOtp) {
       throw new BadRequestException(
-        'Email not verified. Please verify your email OTP first.',
+        cleanEmail
+          ? 'Email not verified. Please verify your email OTP first.'
+          : 'WhatsApp number not verified. Please verify your code first.',
       );
     }
 
+    const orFilters: Record<string, string>[] = [{ username: cleanUsername }];
+    if (cleanEmail) orFilters.push({ email: cleanEmail });
+    if (cleanPhone) orFilters.push({ phone: cleanPhone });
+
     const exists = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: cleanEmail },
-          { username: cleanUsername },
-          ...(cleanPhone ? [{ phone: cleanPhone }] : []),
-        ],
-      },
+      where: { OR: orFilters },
     });
 
     if (exists) {
-      throw new BadRequestException('Email or username already exists');
+      throw new BadRequestException('Email, phone, or username already exists');
     }
 
     const pinHash = await bcrypt.hash(pin, 10);
@@ -179,7 +191,7 @@ export class AuthService implements OnModuleInit {
     const user = await this.prisma.$transaction(async (tx) => {
       const newUser = await tx.user.create({
         data: {
-          email: cleanEmail,
+          email: cleanEmail || null,
           phone: cleanPhone || null,
           username: cleanUsername,
           displayName: displayName.trim(),
@@ -195,6 +207,11 @@ export class AuthService implements OnModuleInit {
           pending: 0,
           escrow: 0,
         },
+      });
+
+      await tx.otp.update({
+        where: { id: verifiedOtp.id },
+        data: { verified: false, expiresAt: new Date(0) },
       });
 
       return newUser;
@@ -322,10 +339,16 @@ export class AuthService implements OnModuleInit {
     }
 
     const pinHash = await bcrypt.hash(newPin, 10);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { pinHash, pinFails: 0, pinLockedUntil: null },
-    });
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: user.id },
+        data: { pinHash, pinFails: 0, pinLockedUntil: null },
+      }),
+      this.prisma.otp.update({
+        where: { id: verifiedOtp.id },
+        data: { verified: false, expiresAt: new Date(0) },
+      }),
+    ]);
 
     return { ok: true };
   }

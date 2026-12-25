@@ -75,6 +75,26 @@ describe('isVerifiedPaystackCharge', () => {
       }),
       false,
     );
+    assert.equal(
+      isVerifiedPaystackCharge({
+        status: 'success',
+        currency: 'GHS',
+        expectedCurrency: 'GHS',
+        paidKobo: 5000,
+        expectedKobo: 5000,
+      }),
+      true,
+    );
+    assert.equal(
+      isVerifiedPaystackCharge({
+        status: 'success',
+        currency: 'NGN',
+        expectedCurrency: 'GHS',
+        paidKobo: 5000,
+        expectedKobo: 5000,
+      }),
+      false,
+    );
   });
 });
 

@@ -1,3 +1,5 @@
+import { formatMoney, formatMoneyParts } from './currency/store';
+
 let authToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
@@ -93,9 +95,10 @@ export async function apiCall<T = any>(
 }
 
 export function naira(amount: number | string | null | undefined): string {
-  const n = Number(amount || 0);
-  return '₦' + n.toLocaleString('en-NG', { maximumFractionDigits: 2 });
+  return formatMoney(amount);
 }
+
+export { formatMoneyParts };
 
 export function shortDate(d: string | Date | null | undefined): string {
   if (!d) return '—';

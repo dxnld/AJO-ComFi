@@ -257,7 +257,7 @@ export const AgentsSection: React.FC<{
           amount: res.withdrawn || amt,
           reference: `AGENT-INC-${agent.id.slice(0, 6).toUpperCase()}`,
           status: 'COMPLETED',
-          fee: '₦0',
+          fee: naira(0),
           details: [
             { label: 'Bee Agent', value: agent.name },
             { label: 'Credited to', value: 'Naira wallet' },
@@ -368,7 +368,7 @@ export const AgentsSection: React.FC<{
           amount: amt,
           reference: res.loan?.id || 'AGENT-LOAN',
           status: 'ACTIVE',
-          fee: '₦0',
+          fee: naira(0),
           details: [{ label: 'Borrower Agent', value: agent.name }],
           back: 'agents',
         };
@@ -399,9 +399,6 @@ export const AgentsSection: React.FC<{
             </h1>
             <AgentBadge label={config.agentMode} />
           </div>
-          <p className="text-xs text-[var(--c-muted)] mt-0.5">
-            Autonomous agents coexisting with humans · Separate Agent Score (0–1000)
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -570,9 +567,6 @@ export const AgentsSection: React.FC<{
                 <Bot className="w-5 h-5" />
               </div>
               <div className="text-sm font-bold">No personal Bee Agents yet</div>
-              <p className="text-xs text-[var(--c-muted)] max-w-sm mx-auto">
-                Create a Bee Agent to join Ajo circles, cover peer agents when short, earn loan income, or run simulated cNGN/USD paper trades.
-              </p>
               <button
                 type="button"
                 onClick={() => setShowCreate(true)}
@@ -930,7 +924,7 @@ export const AgentsSection: React.FC<{
                                     amount: l.totalRepayment,
                                     reference: l.id,
                                     status: 'REPAID',
-                                    fee: '₦0',
+                                    fee: naira(0),
                                     details: [{ label: 'Lender', value: l.lenderName }],
                                     back: 'agents',
                                   };
@@ -960,9 +954,6 @@ export const AgentsSection: React.FC<{
                 <h2 className="font-display text-base font-bold">
                   Celo futures — Paper trading (simulated)
                 </h2>
-                <p className="text-xs text-[var(--c-muted)] mt-0.5">
-                  1x (no leverage) · Max {config.paperTradeMaxBalancePct}% of agent balance · Mandatory stop-loss · Isolated from pooled circle &amp; human funds
-                </p>
               </div>
               <div className="text-right">
                 <div className="text-[11px] text-[var(--c-muted)]">
@@ -1155,7 +1146,7 @@ export const AgentsSection: React.FC<{
             </h2>
             {scoreEvents.length === 0 ? (
               <p className="text-xs text-[var(--c-muted)]">
-                No score events yet. Same-owner agent transactions are automatically excluded.
+                No score events yet.
               </p>
             ) : (
               <div className="divide-y divide-[var(--c-border)]">

@@ -14,12 +14,14 @@ import {
   isVerifiedPaystackCharge,
   toKobo,
 } from './paystack.utils';
+import { FxService } from '../fx/fx.service';
 
 @Injectable()
 export class WalletService {
   constructor(
     private prisma: PrismaService,
     private paystack: PaystackService,
+    private fx: FxService,
   ) {}
 
   async balance(userId: string) {
@@ -49,6 +51,7 @@ export class WalletService {
     amount: number,
     method: 'bank' | 'card',
     origin: string,
+    currencyCode?: string,
   ) {
     if (process.env.PAYSTACK_DEPOSITS_ENABLED !== 'true') {
       throw new BadRequestException(
@@ -58,10 +61,28 @@ export class WalletService {
     if (!this.paystack.isConfigured()) {
       throw new BadRequestException('Paystack is not configured on the server.');
     }
-    if (!(amount >= 100 && amount <= 1000000)) {
-      throw new BadRequestException('Amount must be between ₦100 and ₦1,000,000');
+
+    const requestedCurrency = currencyCode
+      ? this.fx.normalizeCode(currencyCode)
+      : 'NGN';
+    const isPaystackNative = this.fx.isPaystackSupported(requestedCurrency);
+    const chargeCurrency = isPaystackNative ? requestedCurrency : 'NGN';
+
+    const conversion =
+      requestedCurrency === 'NGN'
+        ? { amountNgn: Number(amount), rate: 1, source: 'live' as const }
+        : await this.fx.convert(amount, requestedCurrency, 'NGN');
+
+    const amountNgn = Number(conversion.amountNgn);
+    if (!(amountNgn >= 100 && amountNgn <= 1000000)) {
+      throw new BadRequestException(
+        'Amount must be equivalent to between ₦100 and ₦1,000,000',
+      );
     }
-    await assertBalanceCap(this.prisma, userId, amount);
+    const chargeAmount =
+      chargeCurrency === requestedCurrency ? Number(amount) : amountNgn;
+
+    await assertBalanceCap(this.prisma, userId, amountNgn);
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -81,7 +102,9 @@ export class WalletService {
 
     const init = await this.paystack.initializeTransaction({
       email: user.email,
-      amountNgn: amount,
+      amountNgn,
+      currency: chargeCurrency,
+      chargeAmount,
       reference,
       callbackUrl,
       channels,
@@ -89,6 +112,11 @@ export class WalletService {
         userId,
         username: user.username,
         method,
+        requestedCurrency,
+        requestedAmount: Number(amount),
+        chargeCurrency,
+        amountNgn,
+        fxRate: conversion.rate,
       },
     });
 
@@ -96,14 +124,19 @@ export class WalletService {
       data: {
         userId,
         type: 'DEPOSIT',
-        amount,
+        amount: amountNgn,
         status: 'PENDING',
         reference: init.reference,
         metadata: {
           rail: 'PAYSTACK',
           mode: this.paystack.mode(),
           channel: method,
+          requestedCurrency,
+          requestedAmount: Number(amount),
+          chargeCurrency: init.currency,
           expectedKobo: init.amountKobo,
+          fxRate: conversion.rate,
+          fxSource: conversion.source,
         },
       },
     });
@@ -112,9 +145,12 @@ export class WalletService {
       reference: init.reference,
       authorizationUrl: init.authorizationUrl,
       accessCode: init.accessCode,
-      amount,
+      amount: amountNgn,
+      chargeAmount,
+      chargeCurrency: init.currency,
+      requestedCurrency,
       mode: this.paystack.mode(),
-      currency: 'NGN',
+      currency: init.currency,
     };
   }
 
@@ -155,10 +191,12 @@ export class WalletService {
       meta.expectedKobo || toKobo(Number(txRow.amount)),
     );
 
+    const expectedCurrency = String(meta.chargeCurrency || 'NGN').toUpperCase();
     if (
       !isVerifiedPaystackCharge({
         status: verified.status,
         currency: verified.currency,
+        expectedCurrency,
         paidKobo: verified.amount,
         expectedKobo,
       })

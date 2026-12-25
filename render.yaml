@@ -51,6 +51,8 @@ services:
         sync: false
       - key: CELO_MASTER_MNEMONIC
         sync: false
+      - key: CELO_TREASURY_ADDRESS
+        sync: false
       - key: CELO_TREASURY_PRIVATE_KEY
         sync: false
       - key: CELO_ERC8004_AGENT_ID

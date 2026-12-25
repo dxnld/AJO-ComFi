@@ -70,7 +70,7 @@ export class CeloController {
 
   @Get('status')
   status() {
-    return this.celo.status();
+    return this.celo.statusWithLiquidity();
   }
 
   @Get('fx/rate')
@@ -150,6 +150,12 @@ export class CeloController {
   @Post('scan')
   scan(@Req() req: any) {
     return this.celo.scanDepositsForUser(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('sweep')
+  sweep() {
+    return this.celo.sweepDepositsToTreasury();
   }
 
   @UseGuards(JwtAuthGuard)

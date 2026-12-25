@@ -299,7 +299,7 @@ export const ReceiptScreen: React.FC<{
         </div>
         <div className="py-3.5 flex justify-between gap-3">
           <span className="text-[var(--c-muted)]">Fee</span>
-          <span className="num font-medium text-right">{receipt.fee || '₦0'}</span>
+          <span className="num font-medium text-right">{receipt.fee || naira(0)}</span>
         </div>
         <div className="py-3.5 flex justify-between gap-3">
           <span className="text-[var(--c-muted)]">Reference</span>

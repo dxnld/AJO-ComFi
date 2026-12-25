@@ -56,11 +56,6 @@ export const SetTransactionPinScreen: React.FC<{
           <h2 className="font-display text-xl font-extrabold tracking-tight">
             Set transaction PIN
           </h2>
-          <p className="text-xs text-[var(--c-muted)] mt-1 leading-relaxed">
-            Your login PIN is 6 digits. Set a separate{' '}
-            <strong className="text-[var(--c-text)]">4-digit transaction PIN</strong>{' '}
-            before any transfer, Ajo payment, loan, or withdrawal can pass.
-          </p>
         </div>
       </div>
 
@@ -143,7 +138,7 @@ export const SetTransactionPinScreen: React.FC<{
               onClick={onDismiss}
               className="hover:text-[var(--c-text)] font-medium"
             >
-              Set later (transactions blocked)
+              Skip for now
             </button>
           ) : (
             <span />

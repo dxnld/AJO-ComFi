@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronRight,
   ExternalLink,
-  Eye,
   FileText,
   LogOut,
   Pencil,
@@ -14,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { apiCall, naira, shortDate } from '../api';
+import { useCurrency } from '../currency/CurrencyContext';
 import {
   BankAccount,
   KycInfo,
@@ -54,22 +54,6 @@ export const AjoScoreView: React.FC<{
               : `${monthDelta} points recently`}
           </div>
         )}
-        <p className="text-xs text-[var(--c-muted)]">
-          Good is 600 to 799. Excellent starts at 800.
-        </p>
-      </div>
-
-      <div className="surface-card rounded-2xl p-4 flex items-start gap-3">
-        <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center text-[var(--c-lilac)] shrink-0">
-          <Eye className="w-4 h-4" />
-        </div>
-        <div>
-          <div className="text-sm font-bold">Your score is public</div>
-          <p className="text-xs text-[var(--c-muted)] mt-0.5 leading-relaxed">
-            People deciding whether to invite you can see it. Your balance, your
-            collection position and your transactions stay private.
-          </p>
-        </div>
       </div>
 
       <section className="space-y-2.5">
@@ -134,9 +118,6 @@ export const AjoScoreView: React.FC<{
             </div>
           ))}
         </div>
-        <p className="text-[11px] text-[var(--c-muted)] px-1">
-          The score goes from 0 to 1,000 and never drops below 0.
-        </p>
       </section>
     </div>
   );
@@ -417,11 +398,6 @@ export const ProfileView: React.FC<{
                   )
                 )}
               </div>
-              {needsPhoneVerification && !phoneOtpSent && (
-                <p className="text-[11px] text-[var(--c-muted)] mt-1">
-                  Verify this phone number with a 6-digit code before saving.
-                </p>
-              )}
             </div>
 
             {phoneChanged && normalizedPhone && phoneOtpSent && verifiedPhone !== normalizedPhone && (
@@ -508,10 +484,6 @@ export const ProfileView: React.FC<{
             </div>
           </div>
         )}
-        <p className="text-[11px] text-[var(--c-muted)] px-1">
-          Your name must match your bank account to withdraw, so changing it may
-          need a check.
-        </p>
       </section>
 
       <section className="space-y-2">
@@ -809,9 +781,6 @@ export const VerificationView: React.FC<{
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-sm font-bold">Supporting documents</div>
-            <p className="text-xs text-[var(--c-muted)]">
-              Private encrypted vault for ID slips or utility bills
-            </p>
           </div>
           <label className="min-h-[36px] rounded-full surface-muted px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--c-accent)] hover:text-white transition-colors shrink-0">
             <Upload className="w-3.5 h-3.5" />
@@ -865,11 +834,6 @@ export const VerificationView: React.FC<{
             ))}
           </div>
         )}
-      </div>
-
-      <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-        Verify your identity with your BVN or NIN to raise your limits. You can
-        use either one, or verify them one after the other as you upgrade tiers.
       </div>
 
       {kyc?.nextTier && (
@@ -953,9 +917,6 @@ export const UpgradeTierView: React.FC<{
           <h1 className="font-display text-lg font-bold">
             Upgrade to Tier {nextTier}
           </h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            Verify with your BVN or NIN
-          </p>
         </div>
       </div>
 
@@ -1019,18 +980,8 @@ export const UpgradeTierView: React.FC<{
               placeholder={`11-digit ${idType}`}
               className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num tracking-[0.12em] outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
             />
-            <p className="text-[11px] text-[var(--c-muted)] mt-1">
-              {idType === 'BVN'
-                ? '11 digits. Dial *565*0# on your phone to see your BVN.'
-                : '11 digits from your National Identity card or NIMC slip.'}
-            </p>
           </>
         )}
-      </div>
-
-      <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)] leading-relaxed">
-        Your name on the {idType} must match your AJO ComFi profile name (
-        {kyc?.testMode ? 'sandbox test mode active' : 'live verification'}).
       </div>
 
       <button
@@ -1094,9 +1045,6 @@ export const ChangePinView: React.FC<{
         </button>
         <div>
           <h1 className="font-display text-lg font-bold">Change login PIN</h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            6 digits used only to log in to your account
-          </p>
         </div>
       </div>
 
@@ -1130,9 +1078,6 @@ export const ChangePinView: React.FC<{
           placeholder="6 digits"
           className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm num tracking-[0.2em]"
         />
-        <p className="text-[11px] text-[var(--c-muted)] mt-1">
-          Avoid birthdays and repeated digits.
-        </p>
       </div>
 
       <div>
@@ -1235,9 +1180,6 @@ export const ChangeTransactionPinView: React.FC<{
         </button>
         <div>
           <h1 className="font-display text-lg font-bold">Transaction PIN</h1>
-          <p className="text-xs text-[var(--c-muted)]">
-            4 digits used to authorize transfers, circles, loans &amp; withdrawals
-          </p>
         </div>
       </div>
 
@@ -1358,6 +1300,7 @@ export const SettingsView: React.FC<{
   onBack: () => void;
   onOpenLegal: (kind: 'terms' | 'privacy') => void;
 }> = ({ dark, onSetTheme, onBack, onOpenLegal }) => {
+  const { currency, isAuto, openPicker } = useCurrency();
   return (
     <div className="max-w-lg mx-auto space-y-6">
       <div className="flex items-center gap-3">
@@ -1371,6 +1314,39 @@ export const SettingsView: React.FC<{
         </button>
         <h1 className="font-display text-lg font-bold">Settings</h1>
       </div>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-base font-bold">Currency</h2>
+        <button
+          type="button"
+          onClick={openPicker}
+          className="w-full surface-card rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--c-surface-2)] transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-2xl leading-none" aria-hidden="true">
+              {currency.flag}
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold flex items-center gap-2">
+                <span>
+                  {currency.code} ({currency.symbol})
+                </span>
+                {isAuto && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--c-accent)]/15 text-[var(--c-accent)] text-[10px] font-bold">
+                    Auto
+                  </span>
+                )}
+              </div>
+              <div className="text-xs text-[var(--c-muted)] truncate">
+                {currency.name}
+              </div>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-[var(--c-lilac)] shrink-0">
+            Change
+          </span>
+        </button>
+      </section>
 
       <section className="space-y-3">
         <h2 className="font-display text-base font-bold">Appearance</h2>
@@ -1416,9 +1392,6 @@ export const SettingsView: React.FC<{
               </div>
             </button>
           </div>
-          <p className="text-xs text-[var(--c-muted)] leading-relaxed">
-            Light is a soft lemon-green. Your choice is saved on this device.
-          </p>
         </div>
       </section>
 

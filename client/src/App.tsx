@@ -5,6 +5,7 @@ import {
   Bell,
   Bot,
   Check,
+  ChevronDown,
   CircleDollarSign,
   Home,
   Moon,
@@ -92,6 +93,8 @@ import { SetTransactionPinScreen } from './components/SetTransactionPinScreen';
 import { AjoLogo, SegmentedRing } from './components/AjoLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWABanners';
 import { AgentsSection } from './components/AgentsSection';
+import { CurrencyPickerModal } from './components/CurrencyPickerModal';
+import { useCurrency } from './currency/CurrencyContext';
 
 function greetingForHour(): string {
   const h = new Date().getHours();
@@ -145,6 +148,7 @@ function txLabel(t: Transaction): string {
 }
 
 export const App: React.FC = () => {
+  const { currency, formatParts, openPicker } = useCurrency();
   const [dark, setDark] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
@@ -590,7 +594,7 @@ export const App: React.FC = () => {
       rows: [
         { label: 'Circle', value: c.name },
         { label: 'Cycle', value: String(c.currentCycle) },
-        { label: 'Fee', value: '₦0' },
+        { label: 'Fee', value: naira(0) },
       ],
       back: 'home',
       pinLabel: `to ${c.name}`,
@@ -610,7 +614,7 @@ export const App: React.FC = () => {
           amount,
           reference: res.contribution?.id || 'CONTRIB',
           status: 'COMPLETED',
-          fee: '₦0',
+          fee: naira(0),
           details: [
             { label: 'Circle', value: c.name },
             { label: 'Cycle', value: String(res.contribution?.cycle || '') },
@@ -641,6 +645,7 @@ export const App: React.FC = () => {
       )}
 
       <LegalModal kind={legal} onClose={() => setLegal(null)} />
+      <CurrencyPickerModal />
       <OfflineIndicator />
 
       {user && incomingCall && (
@@ -796,9 +801,24 @@ export const App: React.FC = () => {
                     <p className="text-xs text-emerald-100/80">
                       Available balance
                     </p>
-                    <div className="num text-4xl font-extrabold mt-1 tracking-tight">
-                      {naira(wallet.available)}
-                    </div>
+                    {(() => {
+                      const parts = formatParts(wallet.available);
+                      return (
+                        <div className="num text-4xl font-extrabold mt-1 tracking-tight flex items-baseline flex-wrap gap-x-1">
+                          <button
+                            type="button"
+                            onClick={openPicker}
+                            aria-label={`Change currency (currently ${currency.name})`}
+                            title={`Change currency (${currency.code})`}
+                            className="inline-flex items-center gap-0.5 rounded-xl px-1.5 py-0.5 -ml-1.5 bg-white/10 hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
+                          >
+                            <span>{parts.symbol}</span>
+                            <ChevronDown className="w-4 h-4 opacity-80 shrink-0" />
+                          </button>
+                          <span>{parts.value}</span>
+                        </div>
+                      );
+                    })()}
                     <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-emerald-100/80">
                         Pending{' '}
@@ -857,9 +877,6 @@ export const App: React.FC = () => {
                         <div className="text-sm font-bold">
                           Join or create a circle
                         </div>
-                        <p className="text-xs text-[var(--c-muted)] mt-0.5">
-                          Start from the Circles tab to save together.
-                        </p>
                       </div>
                       <button
                         type="button"
@@ -970,8 +987,7 @@ export const App: React.FC = () => {
                   </h2>
                   {transactions.length === 0 ? (
                     <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-                      No recent activity yet. Add money to your wallet or join an
-                      Ajo circle to get started.
+                      No recent activity yet.
                     </div>
                   ) : (
                     <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -1005,7 +1021,7 @@ export const App: React.FC = () => {
                                 reference: t.reference,
                                 status: t.status,
                                 date: shortDate(t.createdAt),
-                                fee: '₦0',
+                                fee: naira(0),
                                 details: [],
                                 back: 'home',
                               })
