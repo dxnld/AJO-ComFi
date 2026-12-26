@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>AJO ComFi</title>
+<meta name="claude:search" content="Website for AJO ComFi, a Nigerian community finance app for Ajo savings circles. Visitors read how circles work, try a circle payout calculator and join the waitlist.">
+<style>
+/* Layout: split hero with a live circle calculator; then plain single-column sections */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap');
+:root{--bg:#f4f9e8;--panel:#fff;--fg:#10261a;--mute:#4d6355;--brand:#087038;--lime:#a8d048;--line:#d5e2c2;--on:#fff;
+--head:'Bricolage Grotesque',system-ui,sans-serif;--body:'Figtree',system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151816;--panel:#1e2320;--fg:#edf3ea;--mute:#a7b5aa;--brand:#a8d048;--line:#323b35;--on:#10261a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#151816;--panel:#1e2320;--fg:#edf3ea;--mute:#a7b5aa;--brand:#a8d048;--line:#323b35;--on:#10261a;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--body)}
+.wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--head);line-height:1.1;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(2.3rem,7vw,4rem);font-weight:800}h2{font-size:1.8rem}h3{font-size:1.1rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:18px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:8px;font:800 1.3rem var(--head)}.logo img{height:36px}
+nav{display:flex;gap:18px;flex-wrap:wrap}a{color:var(--brand)}nav a{text-decoration:none;font-weight:600}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:40px;align-items:center;padding-block:32px 56px}
+.btn{display:inline-block;background:var(--brand);color:var(--on);border:0;border-radius:8px;padding:12px 20px;font:600 1rem var(--body);cursor:pointer;text-decoration:none}
+.btn.alt{background:none;color:var(--brand);border:1px solid var(--brand)}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.status{color:var(--mute);font-size:.9rem}
+.calc{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}
+.calc svg{width:100%;max-width:280px;display:block;margin:0 auto}
+circle.n{fill:var(--panel);stroke:var(--brand);stroke-width:2}circle.n.on{fill:var(--lime)}
+.ring{fill:none;stroke:var(--line);stroke-width:2}
+svg text{fill:var(--fg);font:600 14px var(--body);text-anchor:middle}svg text.pot{font:800 24px var(--head)}
+label{display:block;font-weight:600;margin-top:12px}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:1rem var(--body);accent-color:var(--brand)}
+section{padding-block:40px;border-top:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px}.grid p{margin:0;color:var(--mute)}
+ol.steps{padding-left:20px;max-width:60ch}ol.steps li{margin-bottom:10px}
+details{border-bottom:1px solid var(--line);padding-block:12px}summary{font-weight:600;cursor:pointer}
+form{max-width:420px}form .btn{margin-top:16px}
+#out{white-space:pre-wrap;user-select:all}
+footer{padding-block:32px;border-top:1px solid var(--line);color:var(--mute)}
+:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+<header><div class="logo" id="logo"></div><nav><a href="#join">Join</a></nav></header>
+
+<main>
+<div class="hero">
+  <div>
+    <h1 data-k="headline"></h1>
+    <p data-k="subline"></p>
+    <div class="row"><a class="btn" href="#join">Join the waitlist</a><a class="btn alt" id="app" hidden target="_blank" rel="noopener">Open the app</a></div>
+    <p class="status" data-k="status"></p>
+  </div>
+  <div class="calc">
+    <svg viewBox="0 0 300 300" id="ring" role="img" aria-label="Savings circle payout order"></svg>
+    <label for="m">Members: <span id="mv"></span></label><input type="range" id="m" min="3" max="20" value="8">
+    <label for="q">How often</label><select id="q"><option value="week">Weekly</option><option value="fortnight">Every two weeks</option><option value="month">Monthly</option></select>
+    <label for="a">Contribution (₦)</label><input type="number" id="a" value="10000" step="500">
+    <label for="w">Round <span id="wv"></span></label><input type="range" id="w" min="1" value="1">
+    <p id="sum" aria-live="polite"></p>
+  </div>
+</div>
+
+<section id="join"><h2>Join the waitlist</h2>
+<form id="f">
+<label for="nm">Name</label><input id="nm" name="name" required autocomplete="name">
+<label for="ph">Phone or email</label><input id="ph" name="contact" required>
+<button class="btn" id="go">Join the waitlist</button>
+</form>
+<div id="res" hidden><p id="msg" role="status"></p><p id="out"></p><div class="row" id="send"></div></div>
+</section>
+</main>
+
+<footer><p id="contact"></p><p id="legal"></p></footer>
+</div>
+
+<script>
+/* ========= EDIT EVERYTHING HERE ========= */
+const CONFIG = {
+  name: "AJO ComFi",
+  logoUrl: "",          // official logo file, e.g. "logo.png"
+  headline: "Your Ajo circle, kept in order.",
+  subline: "Save together. Collect in turn.",
+  status: "Coming soon.",
+  appUrl: "",           // app link; button stays hidden while empty
+  formEndpoint: "",     // URL that accepts a JSON POST, e.g. a Formspree link or your API
+  phone: "+234 814 463 5834",
+  whatsapp: "2348144635834",  // digits only; "" hides the button
+  email: "ajopayhelp@gmail.com",
+  xUrl: "",             // project or founder X profile
+  instagramUrl: "",
+  address: "",
+  regNumber: "",        // CAC number once issued
+  minWeekly: 1000,
+  maxWeekly: 1000000
+};
+/* ======================================== */
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, props) => Object.assign(document.createElement(tag), {textContent: text || ""}, props);
+document.querySelectorAll("[data-k]").forEach(e => e.textContent = CONFIG[e.dataset.k]);
+if (CONFIG.logoUrl) $("logo").append(el("img","",{src:CONFIG.logoUrl, alt:""}));
+$("logo").append(CONFIG.name);
+if (CONFIG.appUrl) { $("app").href = CONFIG.appUrl; $("app").hidden = false; }
+$("contact").textContent = [CONFIG.phone, CONFIG.email, CONFIG.address].filter(Boolean).join("  ·  ") + " ";
+[["X",CONFIG.xUrl],["Instagram",CONFIG.instagramUrl]].forEach(([t,u]) => u && $("contact").append(" ", el("a",t,{href:u,target:"_blank",rel:"noopener"})));
+$("legal").textContent = "© " + new Date().getFullYear() + " " + CONFIG.name + (CONFIG.regNumber ? " · RC " + CONFIG.regNumber : "");
+
+const naira = n => "₦" + n.toLocaleString("en-NG");
+function draw() {
+  const m = +$("m").value;
+  $("w").max = m;
+  const unit = $("q").value;
+  const w = Math.min(+$("w").value, m), raw = +$("a").value;
+  const ok = raw >= CONFIG.minWeekly && raw <= CONFIG.maxWeekly;
+  $("mv").textContent = m; $("wv").textContent = w + " of " + m;
+  let s = '<circle class="ring" cx="150" cy="150" r="120"/>';
+  for (let i = 0; i < m; i++) {
+    const t = i / m * 2 * Math.PI - Math.PI / 2, x = 150 + 120 * Math.cos(t), y = 150 + 120 * Math.sin(t);
+    s += `<circle class="n${i === w-1 ? " on" : ""}" cx="${x}" cy="${y}" r="16"/><text x="${x}" y="${y+5}"${i === w-1 ? ' style="fill:#10261a"' : ""}>${i+1}</text>`;
+  }
+  s += `<text x="150" y="140">Pot this round</text><text class="pot" x="150" y="172">${ok ? naira(raw*m) : "—"}</text>`;
+  $("ring").innerHTML = s;
+  $("sum").textContent = ok
+    ? `Member ${w} collects ${naira(raw*m)} in round ${w}. Each member pays ${naira(raw*m)} over ${m} ${unit}s. Figures exclude any fees.`
+    : `Enter an amount from ${naira(CONFIG.minWeekly)} to ${naira(CONFIG.maxWeekly)}.`;
+}
+["m","a","w","q"].forEach(i => $(i).addEventListener("input", draw));
+draw();
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  const text = `AJO ComFi waitlist\nName: ${data.name}\nContact: ${data.contact}`;
+  $("res").hidden = false; $("out").textContent = ""; $("send").replaceChildren();
+  if (CONFIG.formEndpoint) {
+    $("go").disabled = true; $("msg").textContent = "Sending…";
+    try {
+      const r = await fetch(CONFIG.formEndpoint, {method:"POST", headers:{"Content-Type":"application/json", Accept:"application/json"}, body:JSON.stringify(data)});
+      if (!r.ok) throw 0;
+      $("msg").textContent = "You are on the waitlist. Thank you.";
+      e.target.reset(); $("go").disabled = false; return;
+    } catch { $("go").disabled = false; }
+  }
+  $("msg").textContent = "One more step: send us this message to be added.";
+  $("out").textContent = text;
+  if (CONFIG.whatsapp) $("send").append(el("a","Send on WhatsApp",{className:"btn",target:"_blank",rel:"noopener",href:`https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(text)}`}));
+  $("send").append(el("a","Send by email",{className:"btn alt",href:`mailto:${CONFIG.email}?subject=Waitlist&body=${encodeURIComponent(text)}`}));
+});
+</script>
+</body>
+</html>
