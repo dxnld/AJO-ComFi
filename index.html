@@ -10,21 +10,23 @@
 <meta property="og:description" content="Your Ajo circle, kept in order. Save together, collect in turn.">
 <meta property="og:url" content="https://ajo-comfi-site.onrender.com/">
 <meta property="og:type" content="website">
+<meta property="og:image" content="https://ajo-comfi-site.onrender.com/logo.png">
+<meta name="theme-color" content="#070d09">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
 <meta name="claude:search" content="Website for AJO ComFi, a Nigerian community finance app for Ajo savings circles. Visitors read how circles work, try a circle payout calculator and join the waitlist.">
 <style>
 /* Layout: split hero with a live circle calculator; then plain single-column sections */
 @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;600&display=swap');
-:root{--bg:#f4f9e8;--panel:#fff;--fg:#10261a;--mute:#4d6355;--brand:#087038;--lime:#a8d048;--line:#d5e2c2;--on:#fff;
+:root{color-scheme:dark;--bg:#070d09;--panel:#0f1812;--fg:#f4f6f5;--mute:#a6b5ac;--brand:#41b077;--purple:#6956d2;--line:#155e3b;--on:#070d09;
 --head:'Bricolage Grotesque',system-ui,sans-serif;--body:'Figtree',system-ui,sans-serif}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151816;--panel:#1e2320;--fg:#edf3ea;--mute:#a7b5aa;--brand:#a8d048;--line:#323b35;--on:#10261a;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#151816;--panel:#1e2320;--fg:#edf3ea;--mute:#a7b5aa;--brand:#a8d048;--line:#323b35;--on:#10261a;color-scheme:dark}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--body)}
 .wrap{max-width:1040px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 h1,h2,h3{font-family:var(--head);line-height:1.1;margin:0 0 .5em;text-wrap:balance}
 h1{font-size:clamp(2.3rem,7vw,4rem);font-weight:800}h2{font-size:1.8rem}h3{font-size:1.1rem}
 header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:18px;flex-wrap:wrap}
-.logo{display:flex;align-items:center;gap:8px;font:800 1.3rem var(--head)}.logo img{height:36px}
+.logo{display:flex;align-items:center;gap:8px;font:800 1.3rem var(--head)}.logo img{height:48px;width:48px;border-radius:50%}
 nav{display:flex;gap:18px;flex-wrap:wrap}a{color:var(--brand)}nav a{text-decoration:none;font-weight:600}
 .hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:40px;align-items:center;padding-block:32px 56px}
 .btn{display:inline-block;background:var(--brand);color:var(--on);border:0;border-radius:8px;padding:12px 20px;font:600 1rem var(--body);cursor:pointer;text-decoration:none}
@@ -33,7 +35,7 @@ nav{display:flex;gap:18px;flex-wrap:wrap}a{color:var(--brand)}nav a{text-decorat
 .status{color:var(--mute);font-size:.9rem}
 .calc{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:0}
 .calc svg{width:100%;max-width:280px;display:block;margin:0 auto}
-circle.n{fill:var(--panel);stroke:var(--brand);stroke-width:2}circle.n.on{fill:var(--lime)}
+circle.n{fill:var(--panel);stroke:var(--brand);stroke-width:2}circle.n.on{fill:var(--purple);stroke:var(--purple)}
 .ring{fill:none;stroke:var(--line);stroke-width:2}
 svg text{fill:var(--fg);font:600 14px var(--body);text-anchor:middle}svg text.pot{font:800 24px var(--head)}
 label{display:block;font-weight:600;margin-top:12px}
@@ -45,7 +47,7 @@ details{border-bottom:1px solid var(--line);padding-block:12px}summary{font-weig
 form{max-width:420px}form .btn{margin-top:16px}
 #out{white-space:pre-wrap;user-select:all}
 footer{padding-block:32px;border-top:1px solid var(--line);color:var(--mute)}
-:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+:focus-visible{outline:3px solid var(--purple);outline-offset:2px}
 </style>
 
 </head>
@@ -88,14 +90,14 @@ footer{padding-block:32px;border-top:1px solid var(--line);color:var(--mute)}
 /* ========= EDIT EVERYTHING HERE ========= */
 const CONFIG = {
   name: "AJO ComFi",
-  logoUrl: "",          // official logo file, e.g. "logo.png"
+  logoUrl: "logo.png",  // official logo
   headline: "Your Ajo circle, kept in order.",
   subline: "Save together. Collect in turn.",
   status: "Coming soon.",
   appUrl: "",           // app link; button stays hidden while empty
   formEndpoint: "",     // URL that accepts a JSON POST, e.g. a Formspree link or your API
-  phone: "+234 814 463 5834",
-  whatsapp: "2348144635834",  // digits only; "" hides the button
+  phone: "",
+  whatsapp: "",  // digits only; "" hides the button
   email: "ajopayhelp@gmail.com",
   xUrl: "",             // project or founder X profile
   instagramUrl: "",
@@ -127,7 +129,7 @@ function draw() {
   let s = '<circle class="ring" cx="150" cy="150" r="120"/>';
   for (let i = 0; i < m; i++) {
     const t = i / m * 2 * Math.PI - Math.PI / 2, x = 150 + 120 * Math.cos(t), y = 150 + 120 * Math.sin(t);
-    s += `<circle class="n${i === w-1 ? " on" : ""}" cx="${x}" cy="${y}" r="16"/><text x="${x}" y="${y+5}"${i === w-1 ? ' style="fill:#10261a"' : ""}>${i+1}</text>`;
+    s += `<circle class="n${i === w-1 ? " on" : ""}" cx="${x}" cy="${y}" r="16"/><text x="${x}" y="${y+5}"${i === w-1 ? ' style="fill:#fff"' : ""}>${i+1}</text>`;
   }
   s += `<text x="150" y="140">Pot this round</text><text class="pot" x="150" y="172">${ok ? naira(raw*m) : "—"}</text>`;
   $("ring").innerHTML = s;
