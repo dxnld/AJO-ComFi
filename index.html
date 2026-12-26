@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body{margin:0}[hidden]{display:none!important}</style>
 <title>AJO ComFi</title>
+<meta name="description" content="Your Ajo circle, kept in order. Save together, collect in turn.">
+<meta property="og:title" content="AJO ComFi">
+<meta property="og:description" content="Your Ajo circle, kept in order. Save together, collect in turn.">
+<meta property="og:url" content="https://ajo-comfi-site.onrender.com/">
+<meta property="og:type" content="website">
 <meta name="claude:search" content="Website for AJO ComFi, a Nigerian community finance app for Ajo savings circles. Visitors read how circles work, try a circle payout calculator and join the waitlist.">
 <style>
 /* Layout: split hero with a live circle calculator; then plain single-column sections */
@@ -107,7 +112,7 @@ document.querySelectorAll("[data-k]").forEach(e => e.textContent = CONFIG[e.data
 if (CONFIG.logoUrl) $("logo").append(el("img","",{src:CONFIG.logoUrl, alt:""}));
 $("logo").append(CONFIG.name);
 if (CONFIG.appUrl) { $("app").href = CONFIG.appUrl; $("app").hidden = false; }
-$("contact").textContent = [CONFIG.phone, CONFIG.email, CONFIG.address].filter(Boolean).join("  ·  ") + " ";
+[[CONFIG.phone, "tel:" + CONFIG.phone.replace(/\s/g,"")], [CONFIG.email, "mailto:" + CONFIG.email], [CONFIG.address]].filter(c => c[0]).forEach(([t,href], i) => $("contact").append(i ? "  ·  " : "", href ? el("a",t,{href}) : t));
 [["X",CONFIG.xUrl],["Instagram",CONFIG.instagramUrl]].forEach(([t,u]) => u && $("contact").append(" ", el("a",t,{href:u,target:"_blank",rel:"noopener"})));
 $("legal").textContent = "© " + new Date().getFullYear() + " " + CONFIG.name + (CONFIG.regNumber ? " · RC " + CONFIG.regNumber : "");
 
@@ -130,12 +135,18 @@ function draw() {
     ? `Member ${w} collects ${naira(raw*m)} in round ${w}. Each member pays ${naira(raw*m)} over ${m} ${unit}s. Figures exclude any fees.`
     : `Enter an amount from ${naira(CONFIG.minWeekly)} to ${naira(CONFIG.maxWeekly)}.`;
 }
+["nm","ph"].forEach(i => $(i).addEventListener("input", () => $(i).setCustomValidity("")));
 ["m","a","w","q"].forEach(i => $(i).addEventListener("input", draw));
 draw();
 
 $("f").addEventListener("submit", async e => {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.target));
+  for (const k in data) data[k] = data[k].trim();
+  const c = data.contact, okContact = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c) || (/^\+?[\d\s()-]+$/.test(c) && c.replace(/\D/g,"").length >= 10);
+  $("nm").setCustomValidity(data.name ? "" : "Enter your name.");
+  $("ph").setCustomValidity(okContact ? "" : "Enter a phone number (at least 10 digits) or an email address.");
+  if (!e.target.reportValidity()) { $("res").hidden = true; return; }
   const text = `AJO ComFi waitlist\nName: ${data.name}\nContact: ${data.contact}`;
   $("res").hidden = false; $("out").textContent = ""; $("send").replaceChildren();
   if (CONFIG.formEndpoint) {
