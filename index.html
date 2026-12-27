@@ -53,15 +53,16 @@ footer{padding-block:32px;border-top:1px solid var(--line);color:var(--mute)}
 </head>
 <body>
 <div class="wrap">
-<header><div class="logo" id="logo"></div><nav><a href="#join">Join</a></nav></header>
+<header><div class="logo" id="logo"></div><!-- filled by script --><nav><a href="#join">Join</a></nav></header>
 
 <main>
 <div class="hero">
   <div>
-    <h1 data-k="headline"></h1>
-    <p data-k="subline"></p>
+    <h1 data-k="headline">Your Ajo circle, kept in order.</h1>
+    <p data-k="subline">Save together. Collect in turn.</p>
     <div class="row"><a class="btn" href="#join">Join the waitlist</a><a class="btn alt" id="app" hidden target="_blank" rel="noopener">Open the app</a></div>
-    <p class="status" data-k="status"></p>
+    <p class="status" data-k="status">Coming soon.</p>
+    <noscript><p>Turn on JavaScript to use the calculator. To join the waitlist, email ajopayhelp@gmail.com.</p></noscript>
   </div>
   <div class="calc">
     <svg viewBox="0 0 300 300" id="ring" role="img" aria-label="Savings circle payout order"></svg>
@@ -83,7 +84,7 @@ footer{padding-block:32px;border-top:1px solid var(--line);color:var(--mute)}
 </section>
 </main>
 
-<footer><p id="contact"></p><p id="legal"></p></footer>
+<footer><p id="contact">ajopayhelp@gmail.com</p><p id="legal"></p></footer>
 </div>
 
 <script>
@@ -114,6 +115,7 @@ document.querySelectorAll("[data-k]").forEach(e => e.textContent = CONFIG[e.data
 if (CONFIG.logoUrl) $("logo").append(el("img","",{src:CONFIG.logoUrl, alt:""}));
 $("logo").append(CONFIG.name);
 if (CONFIG.appUrl) { $("app").href = CONFIG.appUrl; $("app").hidden = false; }
+$("contact").textContent = "";
 [[CONFIG.phone, "tel:" + CONFIG.phone.replace(/\s/g,"")], [CONFIG.email, "mailto:" + CONFIG.email], [CONFIG.address]].filter(c => c[0]).forEach(([t,href], i) => $("contact").append(i ? "  ·  " : "", href ? el("a",t,{href}) : t));
 [["X",CONFIG.xUrl],["Instagram",CONFIG.instagramUrl]].forEach(([t,u]) => u && $("contact").append(" ", el("a",t,{href:u,target:"_blank",rel:"noopener"})));
 $("legal").textContent = "© " + new Date().getFullYear() + " " + CONFIG.name + (CONFIG.regNumber ? " · RC " + CONFIG.regNumber : "");
