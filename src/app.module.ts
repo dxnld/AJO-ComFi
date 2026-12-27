@@ -55,6 +55,8 @@ import { VideoCallController } from './video-calls/video-call.controller';
 import { VideoCallGateway } from './video-calls/video-call.gateway';
 import { FxController } from './fx/fx.controller';
 import { FxService } from './fx/fx.service';
+import { SupportController } from './support/support.controller';
+import { SupportService } from './support/support.service';
 
 const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('hex');
 
@@ -97,6 +99,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     BeeAgentsController,
     VideoCallController,
     FxController,
+    SupportController,
   ],
 
   providers: [
@@ -120,6 +123,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     BeeAgentsService,
     VideoCallGateway,
     FxService,
+    SupportService,
   ],
 })
 export class AppModule {}

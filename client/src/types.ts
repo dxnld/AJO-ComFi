@@ -25,6 +25,7 @@ export type TabName =
   | 'settings'
   | 'notifications'
   | 'agents'
+  | 'support'
   | 'review'
   | 'pin'
   | 'receipt';
@@ -694,8 +695,32 @@ export interface BeeAgentPaperPosition {
   closedAt: string | null;
 }
 
+export interface BeeAgentAccess {
+  isAgentAdmin: boolean;
+  canCreateAgents: boolean;
+  grantedAt: string | null;
+}
+
+export interface AuthorizedAgentCreator {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  email: string | null;
+  note: string | null;
+  grantedByUserId: string;
+  grantedByEmail: string | null;
+  createdAt: string;
+}
+
+export interface AuthorizedAgentCreatorsResponse {
+  adminEmails: string[];
+  creators: AuthorizedAgentCreator[];
+}
+
 export interface BeeAgentDashboard {
   config: BeeAgentConfig;
+  access?: BeeAgentAccess;
   fxRate: TextileRateInfo;
   agents: BeeAgentItem[];
   directoryAgents: BeeAgentItem[];

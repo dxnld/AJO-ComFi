@@ -3,7 +3,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Bell,
-  Bot,
   Check,
   ChevronDown,
   CircleDollarSign,
@@ -92,8 +91,10 @@ import {
 import { SetTransactionPinScreen } from './components/SetTransactionPinScreen';
 import { AjoLogo, SegmentedRing } from './components/AjoLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWABanners';
-import { AgentsSection } from './components/AgentsSection';
+import { CustomerCareSection } from './components/CustomerCareSection';
 import { CurrencyPickerModal } from './components/CurrencyPickerModal';
+import { SpiderEmptyState } from './components/SpiderEmptyState';
+import { AgentsSection } from './components/AgentsSection';
 import { useCurrency } from './currency/CurrencyContext';
 
 function greetingForHour(): string {
@@ -178,10 +179,13 @@ export const App: React.FC = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [scoreEvents, setScoreEvents] = useState<ScoreEventItem[]>([]);
   const [celoStatus, setCeloStatus] = useState<CeloStatus | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarBroken, setAvatarBroken] = useState(false);
 
   const [reviewFor, setReviewFor] = useState<ReviewData | null>(null);
   const [pinFor, setPinFor] = useState<PinFlow | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [supportRef, setSupportRef] = useState<string | null>(null);
   const [showSetTxPin, setShowSetTxPin] = useState(false);
   const [pendingReviewAfterTxPin, setPendingReviewAfterTxPin] =
     useState<ReviewData | null>(null);
@@ -462,6 +466,7 @@ export const App: React.FC = () => {
       notifRes,
       scoreRes,
       celoRes,
+      avatarRes,
     ] = await Promise.all([
       apiCall<User>('/auth/me').catch(() => active),
       apiCall<WalletBalance>(`/wallet/${active.id}`),
@@ -479,6 +484,9 @@ export const App: React.FC = () => {
         '/ajo-score/me',
       ).catch(() => ({ ajoScore: active.ajoScore, events: [] })),
       apiCall<CeloStatus>('/celo/status').catch(() => null),
+      apiCall<{ url: string | null }>('/storage/avatar').catch(() => ({
+        url: null,
+      })),
     ]);
 
     const resolved =
@@ -496,6 +504,8 @@ export const App: React.FC = () => {
     setUnreadCount(notifRes.unread);
     setScoreEvents(scoreRes.events);
     setCeloStatus(celoRes);
+    setAvatarUrl(avatarRes?.url || null);
+    setAvatarBroken(false);
     return resolved;
   };
 
@@ -534,6 +544,8 @@ export const App: React.FC = () => {
     void logoutSession();
     setAuthToken(null);
     setUser(null);
+    setAvatarUrl(null);
+    setAvatarBroken(false);
     setShowSetTxPin(false);
     setPendingReviewAfterTxPin(null);
     setReviewFor(null);
@@ -699,8 +711,20 @@ export const App: React.FC = () => {
                 className="flex items-center gap-3 text-left min-w-0 hover:opacity-85"
                 aria-label="Open profile"
               >
-                <div className="w-10 h-10 rounded-full surface-muted flex items-center justify-center font-display text-sm font-bold shrink-0">
-                  {initials}
+                <div className="w-10 h-10 rounded-full surface-muted flex items-center justify-center font-display text-sm font-bold shrink-0 overflow-hidden">
+                  {avatarUrl &&
+                  (avatarUrl.startsWith('https://') ||
+                    avatarUrl.startsWith('http://')) &&
+                  !avatarBroken ? (
+                    <img
+                      src={avatarUrl}
+                      alt={firstName}
+                      className="w-full h-full object-cover"
+                      onError={() => setAvatarBroken(true)}
+                    />
+                  ) : (
+                    initials
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="text-[11px] text-[var(--c-muted)] leading-tight">
@@ -719,7 +743,6 @@ export const App: React.FC = () => {
                     ['circles', 'Circles'],
                     ['wallet', 'Wallet'],
                     ['lending', 'Lending'],
-                    ['agents', 'Agents'],
                   ] as const
                 ).map(([id, label]) => {
                   const active =
@@ -872,20 +895,13 @@ export const App: React.FC = () => {
                   </div>
 
                   {myCircles.filter((c) => c.status !== 'CANCELLED' && c.status !== 'ARCHIVED').length === 0 ? (
-                    <div className="surface-card rounded-2xl p-5 space-y-3">
-                      <div>
-                        <div className="text-sm font-bold">
-                          Join or create a circle
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => navigate('circles')}
-                        className="btn-primary min-h-[42px] rounded-xl px-4 text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <Target className="w-4 h-4" />
-                        Go to Circles
-                      </button>
+                    <div className="surface-card rounded-2xl">
+                      <SpiderEmptyState
+                        compact
+                        title="No active circles yet"
+                        actionLabel="Go to Circles"
+                        onAction={() => navigate('circles')}
+                      />
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -986,8 +1002,11 @@ export const App: React.FC = () => {
                     Recent activity
                   </h2>
                   {transactions.length === 0 ? (
-                    <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-                      No recent activity yet.
+                    <div className="surface-card rounded-2xl">
+                      <SpiderEmptyState
+                        compact
+                        title="No recent activity yet"
+                      />
                     </div>
                   ) : (
                     <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -1243,6 +1262,11 @@ export const App: React.FC = () => {
                 user={user}
                 kyc={kyc}
                 bank={bank}
+                avatarUrl={avatarUrl}
+                onAvatarChange={(url) => {
+                  setAvatarBroken(false);
+                  setAvatarUrl(url);
+                }}
                 onBack={goBack}
                 onNavigate={navigate}
                 onRefresh={() => refreshData()}
@@ -1294,10 +1318,29 @@ export const App: React.FC = () => {
 
             {tab === 'settings' && (
               <SettingsView
+                userId={user.id}
                 dark={dark}
                 onSetTheme={setDark}
                 onBack={goBack}
                 onOpenLegal={setLegal}
+                onOpenSupport={() => navigate('support')}
+                onOpenAgents={() => navigate('agents')}
+                onNotify={notify}
+              />
+            )}
+
+            {tab === 'agents' && (
+              <AgentsSection
+                user={user}
+                publicCircles={publicCircles}
+                myCircles={myCircles}
+                onBack={goBack}
+                onRefreshGlobal={() => refreshData()}
+                onReviewThenPin={(data) => {
+                  setReviewFor(data);
+                  setTab('review');
+                }}
+                onNotify={notify}
               />
             )}
 
@@ -1309,13 +1352,11 @@ export const App: React.FC = () => {
               />
             )}
 
-            {tab === 'agents' && (
-              <AgentsSection
+            {tab === 'support' && (
+              <CustomerCareSection
                 user={user}
-                publicCircles={publicCircles}
-                myCircles={myCircles}
-                onRefreshGlobal={() => refreshData()}
-                onReviewThenPin={reviewThenPin}
+                initialReference={supportRef}
+                onClearInitialReference={() => setSupportRef(null)}
                 onNotify={notify}
               />
             )}
@@ -1365,9 +1406,12 @@ export const App: React.FC = () => {
             {tab === 'receipt' && receipt && (
               <ReceiptScreen
                 receipt={receipt}
-                onReport={() =>
-                  notify('Support ticket logged with reference ' + receipt.reference)
-                }
+                onReport={() => {
+                  const ref = receipt.reference;
+                  setReceipt(null);
+                  setSupportRef(ref);
+                  navigate('support');
+                }}
                 onDone={() => {
                   const dest = receipt.back || 'home';
                   setReceipt(null);
@@ -1378,7 +1422,7 @@ export const App: React.FC = () => {
           </main>
 
           <nav
-            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--c-border)] bg-[var(--c-bg)]/95 backdrop-blur-md grid grid-cols-5 h-16"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--c-border)] bg-[var(--c-bg)]/95 backdrop-blur-md grid grid-cols-4 h-16"
             aria-label="Primary navigation"
           >
             {(
@@ -1387,7 +1431,6 @@ export const App: React.FC = () => {
                 ['circles', 'Circles', Target],
                 ['wallet', 'Wallet', WalletIcon],
                 ['lending', 'Lending', CircleDollarSign],
-                ['agents', 'Agents', Bot],
               ] as const
             ).map(([id, label, Icon]) => {
               const active =

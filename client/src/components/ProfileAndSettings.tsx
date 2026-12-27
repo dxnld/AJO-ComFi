@@ -1,21 +1,31 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bot,
+  Camera,
   Check,
   CheckCircle2,
   ChevronRight,
   ExternalLink,
   FileText,
+  Headset,
+  Loader2,
+  Lock,
   LogOut,
   Pencil,
   ShieldCheck,
   Trash2,
   Upload,
+  UserMinus,
+  UserPlus,
 } from 'lucide-react';
 import { apiCall, naira, shortDate } from '../api';
 import { useCurrency } from '../currency/CurrencyContext';
 import {
+  AuthorizedAgentCreator,
+  AuthorizedAgentCreatorsResponse,
   BankAccount,
+  BeeAgentAccess,
   KycInfo,
   ScoreEventItem,
   TabName,
@@ -23,6 +33,7 @@ import {
 } from '../types';
 import { ScoreGaugeArc } from './AjoLogo';
 import { PWAInstallButton } from './PWABanners';
+import { SpiderEmptyState } from './SpiderEmptyState';
 
 export const AjoScoreView: React.FC<{
   user: User;
@@ -59,8 +70,12 @@ export const AjoScoreView: React.FC<{
       <section className="space-y-2.5">
         <h2 className="font-display text-base font-bold">Recent changes</h2>
         {scoreEvents.length === 0 ? (
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-            No score changes recorded yet.
+          <div className="surface-card rounded-2xl">
+            <SpiderEmptyState
+              compact
+              title="No score changes yet"
+              body="Your Ajo Score updates appear here."
+            />
           </div>
         ) : (
           <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -123,10 +138,53 @@ export const AjoScoreView: React.FC<{
   );
 };
 
+const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_AVATAR_SOURCE_BYTES = 8 * 1024 * 1024;
+
+function isSafeAvatarUrl(url?: string | null): url is string {
+  return Boolean(url && (url.startsWith('https://') || url.startsWith('http://')));
+}
+
+function readAndResizeAvatar(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image'));
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const img = new Image();
+      img.onerror = () => reject(new Error('Selected file is not a valid image'));
+      img.onload = () => {
+        try {
+          const size = 512;
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(dataUrl);
+            return;
+          }
+          const side = Math.min(img.width, img.height);
+          const sx = Math.max(0, (img.width - side) / 2);
+          const sy = Math.max(0, (img.height - side) / 2);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch {
+          resolve(dataUrl);
+        }
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export const ProfileView: React.FC<{
   user: User;
   kyc: KycInfo | null;
   bank: BankAccount | null;
+  avatarUrl?: string | null;
+  onAvatarChange?: (url: string | null) => void;
   onBack: () => void;
   onNavigate: (tab: TabName) => void;
   onRefresh: () => Promise<void>;
@@ -136,6 +194,8 @@ export const ProfileView: React.FC<{
   user,
   kyc,
   bank,
+  avatarUrl,
+  onAvatarChange,
   onBack,
   onNavigate,
   onRefresh,
@@ -155,6 +215,13 @@ export const ProfileView: React.FC<{
   const [phoneResendSec, setPhoneResendSec] = useState(0);
   const [phoneOtpBusy, setPhoneOtpBusy] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarBroken, setAvatarBroken] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setAvatarBroken(false);
+  }, [avatarUrl]);
 
   useEffect(() => {
     if (phoneResendSec <= 0) return;
@@ -163,6 +230,49 @@ export const ProfileView: React.FC<{
     }, 1000);
     return () => clearInterval(id);
   }, [phoneResendSec]);
+
+  const handleAvatarSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!ALLOWED_AVATAR_TYPES.includes(file.type)) {
+      return onNotify('Choose a JPEG, PNG, or WebP photo', true);
+    }
+    if (file.size > MAX_AVATAR_SOURCE_BYTES) {
+      return onNotify('Photo must be smaller than 8MB', true);
+    }
+    setAvatarBusy(true);
+    try {
+      const dataBase64 = await readAndResizeAvatar(file);
+      const res = await apiCall<{ url: string }>('/storage/avatar', {
+        method: 'POST',
+        body: JSON.stringify({ dataBase64 }),
+      });
+      setAvatarBroken(false);
+      onAvatarChange?.(res.url || null);
+      onNotify('Profile photo updated');
+    } catch (err: any) {
+      onNotify(err.message || 'Could not update profile photo', true);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    try {
+      await apiCall('/storage/avatar', { method: 'DELETE' });
+      onAvatarChange?.(null);
+      setAvatarBroken(false);
+      onNotify('Profile photo removed');
+    } catch (err: any) {
+      onNotify(err.message || 'Could not remove profile photo', true);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   const safeName = (user.displayName || user.username || 'Member').trim();
   const initials =
@@ -315,13 +425,66 @@ export const ProfileView: React.FC<{
       </div>
 
       <div className="flex flex-col items-center text-center pt-1">
-        <div className="w-20 h-20 rounded-full surface-muted flex items-center justify-center font-display text-2xl font-bold">
-          {initials}
+        <div className="relative">
+          <div
+            className={`w-20 h-20 rounded-full surface-muted flex items-center justify-center font-display text-2xl font-bold overflow-hidden ${
+              editing && !(isSafeAvatarUrl(avatarUrl) && !avatarBroken)
+                ? 'border-2 border-dashed border-[var(--c-border)]'
+                : ''
+            }`}
+          >
+            {isSafeAvatarUrl(avatarUrl) && !avatarBroken ? (
+              <img
+                src={avatarUrl}
+                alt={safeName}
+                className="w-full h-full object-cover"
+                onError={() => setAvatarBroken(true)}
+              />
+            ) : editing ? (
+              <Camera className="w-6 h-6 text-[var(--c-muted)]" />
+            ) : (
+              initials
+            )}
+          </div>
+          {editing && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={handleAvatarSelected}
+              />
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => fileInputRef.current?.click()}
+                className="btn-primary absolute -bottom-1 -right-1 w-8 h-8 rounded-full flex items-center justify-center shadow-md disabled:opacity-60"
+                aria-label={isSafeAvatarUrl(avatarUrl) ? 'Change profile photo' : 'Upload profile photo'}
+              >
+                {avatarBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </>
+          )}
         </div>
         <h2 className="font-display text-xl font-bold mt-3">
           {user.displayName || user.username || 'Member'}
         </h2>
         <p className="text-xs text-[var(--c-muted)] mt-0.5">@{user.username}</p>
+        {editing && isSafeAvatarUrl(avatarUrl) && !avatarBroken && (
+          <button
+            type="button"
+            disabled={avatarBusy}
+            onClick={handleRemoveAvatar}
+            className="mt-1.5 text-xs font-medium text-[var(--c-muted)] hover:text-rose-400 disabled:opacity-50"
+          >
+            Remove photo
+          </button>
+        )}
       </div>
 
       <section className="space-y-2">
@@ -1295,14 +1458,108 @@ export const ChangeTransactionPinView: React.FC<{
 };
 
 export const SettingsView: React.FC<{
+  userId?: string;
   dark: boolean;
   onSetTheme: (dark: boolean) => void;
   onBack: () => void;
   onOpenLegal: (kind: 'terms' | 'privacy') => void;
-}> = ({ dark, onSetTheme, onBack, onOpenLegal }) => {
+  onOpenSupport: () => void;
+  onOpenAgents: () => void;
+  onNotify?: (msg: string, bad?: boolean) => void;
+}> = ({
+  userId,
+  dark,
+  onSetTheme,
+  onBack,
+  onOpenLegal,
+  onOpenSupport,
+  onOpenAgents,
+  onNotify,
+}) => {
   const { currency, isAuto, openPicker } = useCurrency();
+  const [agentAccess, setAgentAccess] = useState<BeeAgentAccess | null>(null);
+  const [adminEmails, setAdminEmails] = useState<string[]>([]);
+  const [creators, setCreators] = useState<AuthorizedAgentCreator[]>([]);
+  const [agentsLoading, setAgentsLoading] = useState(true);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [grantIdentifier, setGrantIdentifier] = useState('');
+  const [grantNote, setGrantNote] = useState('');
+
+  const loadAgentSettings = async () => {
+    setAgentsLoading(true);
+    try {
+      const access = await apiCall<BeeAgentAccess>('/agents/access');
+      setAgentAccess(access);
+      if (access.isAgentAdmin) {
+        const res = await apiCall<AuthorizedAgentCreatorsResponse>(
+          '/agents/authorized-creators',
+        );
+        setAdminEmails(res.adminEmails || []);
+        setCreators(res.creators || []);
+      } else {
+        setAdminEmails([]);
+        setCreators([]);
+      }
+    } catch {
+      setAgentAccess(null);
+      setAdminEmails([]);
+      setCreators([]);
+    } finally {
+      setAgentsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAgentSettings();
+  }, [userId]);
+
+  const handleGrantCreator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = grantIdentifier.trim();
+    if (!cleaned) return;
+    setAuthBusy(true);
+    try {
+      const res = await apiCall<
+        AuthorizedAgentCreator & { alreadyAuthorized?: boolean }
+      >('/agents/authorized-creators', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: cleaned,
+          note: grantNote.trim() || undefined,
+        }),
+      });
+      setGrantIdentifier('');
+      setGrantNote('');
+      onNotify?.(
+        res.alreadyAuthorized
+          ? `@${res.username} is already authorized`
+          : `Authorized @${res.username} to create agents`,
+      );
+      await loadAgentSettings();
+    } catch (err: any) {
+      onNotify?.(err.message || 'Could not authorize member', true);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRevokeCreator = async (creator: AuthorizedAgentCreator) => {
+    setAuthBusy(true);
+    try {
+      await apiCall(`/agents/authorized-creators/${creator.userId}`, {
+        method: 'DELETE',
+      });
+      onNotify?.(`Removed agent access for @${creator.username}`);
+      await loadAgentSettings();
+    } catch (err: any) {
+      onNotify?.(err.message || 'Could not revoke access', true);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
   return (
-    <div className="max-w-lg mx-auto space-y-6">
+    <div className="max-w-lg mx-auto space-y-6 pb-20 lg:pb-16">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -1346,6 +1603,151 @@ export const SettingsView: React.FC<{
             Change
           </span>
         </button>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-base font-bold">Agents</h2>
+        <div className="surface-card rounded-2xl overflow-hidden divide-y divide-[var(--c-border)]">
+          <button
+            type="button"
+            onClick={onOpenAgents}
+            className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--c-surface-2)] transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center shrink-0">
+                <Bot className="w-4 h-4 text-[var(--c-accent)]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold">Ajo Agents</div>
+                <div className="text-xs text-[var(--c-muted)] truncate">
+                  {agentAccess?.canCreateAgents
+                    ? 'Open & manage your account agents'
+                    : 'View ecosystem agents'}
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[var(--c-muted)] shrink-0" />
+          </button>
+
+          {agentsLoading ? (
+            <div className="px-4 py-3 text-xs text-[var(--c-muted)]">
+              Loading agent access...
+            </div>
+          ) : agentAccess?.isAgentAdmin ? (
+            <div className="p-4 space-y-4">
+              <div className="space-y-1">
+                <div className="text-xs font-bold uppercase tracking-wide text-[var(--c-muted)]">
+                  Authorized to create agents ({adminEmails.length + creators.length})
+                </div>
+                <p className="text-xs text-[var(--c-muted)]">
+                  Only people on this list can create agents to manage their Ajo account.
+                </p>
+              </div>
+
+              <div className="rounded-xl surface-muted divide-y divide-[var(--c-border)]">
+                {adminEmails.map((email) => (
+                  <div
+                    key={email}
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{email}</div>
+                      <div className="text-[11px] text-[var(--c-muted)]">
+                        Owner · always authorized
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold uppercase text-emerald-400 shrink-0">
+                      Owner
+                    </span>
+                  </div>
+                ))}
+                {creators.map((c) => (
+                  <div
+                    key={c.id}
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">
+                        {c.displayName}{' '}
+                        <span className="font-normal text-[var(--c-muted)]">
+                          @{c.username}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--c-muted)] truncate">
+                        {c.email || `Added ${shortDate(c.createdAt)}`}
+                        {c.note ? ` · ${c.note}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={authBusy}
+                      onClick={() => handleRevokeCreator(c)}
+                      className="min-h-[30px] rounded-lg px-2.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                    >
+                      <UserMinus className="w-3 h-3" />
+                      Revoke
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {creators.length === 0 && (
+                <SpiderEmptyState
+                  compact
+                  title="No extra members authorized yet"
+                  body="Add a username or email below to authorize them."
+                />
+              )}
+
+              <form onSubmit={handleGrantCreator} className="space-y-2.5 pt-1">
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={grantIdentifier}
+                    onChange={(e) => setGrantIdentifier(e.target.value)}
+                    placeholder="@username or email"
+                    className="w-full min-h-[40px] rounded-xl surface-muted px-3 text-xs outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
+                  />
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={grantNote}
+                    onChange={(e) => setGrantNote(e.target.value)}
+                    placeholder="Note (optional)"
+                    className="w-full min-h-[40px] rounded-xl surface-muted px-3 text-xs outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy || !grantIdentifier.trim()}
+                  className="btn-primary min-h-[38px] rounded-xl px-4 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  {authBusy ? 'Authorizing...' : 'Authorize member'}
+                </button>
+              </form>
+            </div>
+          ) : (
+            <div className="px-4 py-3 flex items-center gap-2.5 text-xs">
+              {agentAccess?.canCreateAgents ? (
+                <>
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="text-[var(--c-text)] font-medium">
+                    Authorized to create agents for your Ajo account.
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4 text-[var(--c-muted)] shrink-0" />
+                  <span className="text-[var(--c-muted)]">
+                    Invite-only. Ask the AJO owner to authorize your account before creating agents.
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
       <section className="space-y-3">
@@ -1419,6 +1821,15 @@ export const SettingsView: React.FC<{
           </button>
         </div>
       </div>
+      <button
+        type="button"
+        onClick={onOpenSupport}
+        aria-label="Open Support"
+        className="btn-primary fixed bottom-20 right-4 lg:bottom-6 lg:right-6 z-40 h-12 px-4 rounded-full shadow-lg flex items-center gap-2 text-sm font-semibold hover:opacity-95 active:scale-95 transition-transform"
+      >
+        <Headset className="w-5 h-5" />
+        <span>Support</span>
+      </button>
     </div>
   );
 };

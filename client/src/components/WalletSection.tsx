@@ -24,6 +24,8 @@ import {
 import { apiCall, naira, shortDate } from '../api';
 import { useCurrency } from '../currency/CurrencyContext';
 import { formatRawNgn } from '../currency/store';
+import { SpiderEmptyState } from './SpiderEmptyState';
+import { AjoSelect } from './AjoSelect';
 import {
   BankAccount,
   CeloStatus,
@@ -367,8 +369,11 @@ export const WalletSection: React.FC<{
       <section className="space-y-2.5">
         <h2 className="font-display text-base font-bold">Last 3 transactions</h2>
         {transactions.length === 0 ? (
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-            No transactions yet.
+          <div className="surface-card rounded-2xl">
+            <SpiderEmptyState
+              compact
+              title="No transactions yet"
+            />
           </div>
         ) : (
           <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -484,8 +489,11 @@ export const WalletSection: React.FC<{
           </span>
         </div>
         {activeCommitments.length === 0 ? (
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-            Nothing due right now.
+          <div className="surface-card rounded-2xl">
+            <SpiderEmptyState
+              compact
+              title="Nothing due right now"
+            />
           </div>
         ) : (
           <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -1299,20 +1307,20 @@ export const BankAccountPage: React.FC<{
           Bank
         </label>
         {banks.length > 0 ? (
-          <select
+          <AjoSelect
             id="bank-select"
-            required
+            size="md"
             value={bankCode}
-            onChange={(e) => handleBankSelect(e.target.value)}
-            className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
-          >
-            <option value="">Select Nigerian bank</option>
-            {banks.map((b) => (
-              <option key={b.code} value={b.code}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+            onChange={handleBankSelect}
+            placeholder="Select Nigerian bank"
+            ariaLabel="Select Nigerian bank"
+            searchable
+            triggerClassName="surface-card"
+            options={banks.map((b) => ({
+              value: b.code,
+              label: b.name,
+            }))}
+          />
         ) : (
           <input
             type="text"
@@ -1527,8 +1535,10 @@ export const TransactionsPage: React.FC<{
       </div>
 
       {filtered.length === 0 ? (
-        <div className="surface-card rounded-2xl p-6 text-center text-xs text-[var(--c-muted)]">
-          No matching transactions.
+        <div className="surface-card rounded-2xl">
+          <SpiderEmptyState
+            title="No matching transactions"
+          />
         </div>
       ) : (
         <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">

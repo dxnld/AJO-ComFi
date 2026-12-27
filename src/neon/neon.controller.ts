@@ -36,6 +36,12 @@ class UploadObjectDto {
   dataBase64!: string;
 }
 
+class UploadAvatarDto {
+  @IsString()
+  @MinLength(1)
+  dataBase64!: string;
+}
+
 class AiCompleteDto {
   @IsString()
   @MinLength(1)
@@ -110,6 +116,24 @@ export class NeonController {
       throw new BadRequestException('key query parameter is required');
     }
     return this.neon.deleteUserObject(req.user.sub, key);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('storage/avatar')
+  uploadAvatar(@Body() body: UploadAvatarDto, @Req() req: any) {
+    return this.neon.uploadProfileAvatar(req.user.sub, body.dataBase64);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('storage/avatar')
+  getAvatar(@Req() req: any) {
+    return this.neon.getProfileAvatar(req.user.sub);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete('storage/avatar')
+  deleteAvatar(@Req() req: any) {
+    return this.neon.deleteProfileAvatar(req.user.sub);
   }
 
   @UseGuards(JwtAuthGuard)

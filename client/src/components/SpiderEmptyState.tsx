@@ -2,9 +2,10 @@ import React from 'react';
 
 interface Props {
   title: string;
-  body: string;
+  body?: string;
   actionLabel?: string;
   onAction?: () => void;
+  compact?: boolean;
 }
 
 export const SpiderEmptyState: React.FC<Props> = ({
@@ -12,16 +13,22 @@ export const SpiderEmptyState: React.FC<Props> = ({
   body,
   actionLabel,
   onAction,
+  compact = false,
 }) => {
+  const size = compact ? 88 : 136;
   return (
-    <div className="flex flex-col items-center justify-center py-12 px-6 text-center">
+    <div
+      className={`flex flex-col items-center justify-center text-center ${
+        compact ? 'py-6 px-4' : 'py-12 px-6'
+      }`}
+    >
       <svg
-        width="136"
-        height="136"
+        width={size}
+        height={size}
         viewBox="0 0 136 136"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="mb-5"
+        className={compact ? 'mb-2.5' : 'mb-5'}
         aria-hidden="true"
       >
         {/* Octagonal cobweb */}
@@ -83,17 +90,29 @@ export const SpiderEmptyState: React.FC<Props> = ({
           strokeLinecap="round"
         />
       </svg>
-      <h3 className="font-display text-lg font-bold text-[var(--c-text)]">
+      <h3
+        className={`font-display font-bold text-[var(--c-text)] ${
+          compact ? 'text-sm' : 'text-lg'
+        }`}
+      >
         {title}
       </h3>
-      <p className="mt-1.5 max-w-xs text-sm text-[var(--c-muted)] leading-relaxed">
-        {body}
-      </p>
+      {body && (
+        <p
+          className={`mt-1 max-w-xs text-[var(--c-muted)] leading-relaxed ${
+            compact ? 'text-xs' : 'text-sm'
+          }`}
+        >
+          {body}
+        </p>
+      )}
       {actionLabel && onAction && (
         <button
           type="button"
           onClick={onAction}
-          className="btn-primary mt-5 min-h-[44px] rounded-xl px-5 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0"
+          className={`btn-primary min-h-[42px] rounded-xl px-5 py-2 font-semibold whitespace-nowrap shrink-0 ${
+            compact ? 'mt-3 text-xs' : 'mt-5 text-sm'
+          }`}
         >
           {actionLabel}
         </button>

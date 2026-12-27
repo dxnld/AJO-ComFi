@@ -38,6 +38,16 @@ test('BeeAgentsService isolates agentScore from human User.ajoScore & skips same
   const liveSpy = { count: 0, suffixes: [] as string[] };
   const { prisma, service } = makeService(liveSpy);
 
+  const admin = await prisma.user.create({
+    data: {
+      id: 'owner-admin-1',
+      username: 'owner1',
+      displayName: 'Owner',
+      email: 'dondeeglo@gmail.com',
+      pinHash: 'hash',
+      ajoScore: 700,
+    },
+  });
   const owner = await prisma.user.create({
     data: {
       id: 'human-owner-1',
@@ -50,6 +60,7 @@ test('BeeAgentsService isolates agentScore from human User.ajoScore & skips same
   await prisma.wallet.create({
     data: { userId: owner.id, available: 50_000 },
   });
+  await service.grantAgentCreator(admin.id, owner.username);
 
   const a1 = await service.createAgent(owner.id, {
     name: 'Bee One',
@@ -90,6 +101,16 @@ test('BeeAgentsService transparent loan rejection & income withdrawal', async ()
   process.env.LENDING_ENABLED = 'true';
 
   const { prisma, service } = makeService();
+  const admin = await prisma.user.create({
+    data: {
+      id: 'owner-admin-2',
+      username: 'owner2',
+      displayName: 'Owner',
+      email: 'dondeeglo@gmail.com',
+      pinHash: 'hash',
+      ajoScore: 700,
+    },
+  });
   const owner = await prisma.user.create({
     data: {
       id: 'owner-2',
@@ -100,6 +121,7 @@ test('BeeAgentsService transparent loan rejection & income withdrawal', async ()
     },
   });
   await prisma.wallet.create({ data: { userId: owner.id, available: 10_000 } });
+  await service.grantAgentCreator(admin.id, owner.username);
 
   const lowScoreBorrower = await prisma.user.create({
     data: {
@@ -154,6 +176,16 @@ test('BeeAgentsService respects AGENTS_ENABLED=false kill switch and tagged live
   assert.equal(sweepDisabled.ran, false);
 
   process.env.AGENTS_ENABLED = 'true';
+  const admin = await prisma.user.create({
+    data: {
+      id: 'owner-admin-3',
+      username: 'owner3',
+      displayName: 'Owner',
+      email: 'dondeeglo@gmail.com',
+      pinHash: 'hash',
+      ajoScore: 700,
+    },
+  });
   const owner = await prisma.user.create({
     data: {
       id: 'owner-3',
@@ -164,6 +196,7 @@ test('BeeAgentsService respects AGENTS_ENABLED=false kill switch and tagged live
     },
   });
   await prisma.wallet.create({ data: { userId: owner.id, available: 50_000 } });
+  await service.grantAgentCreator(admin.id, owner.username);
 
   const agentA = await service.createAgent(owner.id, {
     name: 'Worker Bee',
@@ -186,4 +219,90 @@ test('BeeAgentsService respects AGENTS_ENABLED=false kill switch and tagged live
   assert.ok(liveSpy.suffixes[0].toLowerCase().endsWith('8021802180218021'));
 
   process.env.AGENT_MODE = 'simulated';
+});
+
+test('BeeAgentsService enforces owner-only allowlist for creating agents', async () => {
+  process.env.AGENTS_ENABLED = 'true';
+  process.env.AGENT_MODE = 'simulated';
+  delete process.env.AGENT_ADMIN_EMAILS;
+
+  const { prisma, service } = makeService();
+  const owner = await prisma.user.create({
+    data: {
+      id: 'ajo-owner',
+      username: 'owner',
+      displayName: 'AJO Owner',
+      email: 'dondeeglo@gmail.com',
+      pinHash: 'hash',
+      ajoScore: 700,
+    },
+  });
+  const member = await prisma.user.create({
+    data: {
+      id: 'regular-member',
+      username: 'bisi',
+      displayName: 'Bisi',
+      email: 'bisi@example.com',
+      pinHash: 'hash',
+      ajoScore: 650,
+    },
+  });
+
+  // Unauthorized member cannot create agents or manage the allowlist
+  await assert.rejects(
+    () => service.createAgent(member.id, { name: 'Blocked Bee' }),
+    /authorize|restricted/i,
+  );
+  await assert.rejects(
+    () => service.listAuthorizedCreators(member.id),
+    /owner/i,
+  );
+  await assert.rejects(
+    () => service.grantAgentCreator(member.id, owner.username),
+    /owner/i,
+  );
+  await assert.rejects(
+    () => service.runAdminAutonomousSweep(member.id),
+    /owner/i,
+  );
+
+  // Owner can always create agents directly
+  const ownerAgent = await service.createAgent(owner.id, {
+    name: 'Owner Bee',
+    initialBalance: 50_000,
+  });
+  assert.equal(ownerAgent.name, 'Owner Bee');
+
+  // Owner grants member access by email
+  const granted = await service.grantAgentCreator(
+    owner.id,
+    'BISI@example.com',
+    'Trusted partner',
+  );
+  assert.equal(granted.userId, member.id);
+  assert.equal(granted.alreadyAuthorized, false);
+
+  const list = await service.listAuthorizedCreators(owner.id);
+  assert.equal(list.creators.length, 1);
+  assert.equal(list.creators[0].username, 'bisi');
+
+  // Granted member can now create an agent
+  const memberAgent = await service.createAgent(member.id, {
+    name: 'Bisi Saver',
+    initialBalance: 40_000,
+  });
+  assert.equal(memberAgent.ownerUserId, member.id);
+
+  // Non-owner cannot run owner agent step
+  await assert.rejects(
+    () => service.runOwnedAgentStep(member.id, ownerAgent.id),
+    /do not own/i,
+  );
+
+  // Revoking access blocks further creation
+  await service.revokeAgentCreator(owner.id, member.id);
+  await assert.rejects(
+    () => service.createAgent(member.id, { name: 'After Revoke' }),
+    /authorize|restricted/i,
+  );
 });

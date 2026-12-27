@@ -10,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -18,6 +19,11 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes, randomUUID } from 'crypto';
 import { PrismaService } from '../prisma.service';
+import {
+  AVATAR_OBJECT_SUFFIX,
+  avatarObjectKey,
+  validateAndDecodeAvatar,
+} from './avatar.utils';
 
 const NEON_UPLOAD_BUCKET = 'uploads';
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
@@ -363,7 +369,7 @@ export class NeonService {
     );
 
     const items = (res.Contents || [])
-      .filter((obj) => obj.Key)
+      .filter((obj) => obj.Key && obj.Key !== `${prefix}${AVATAR_OBJECT_SUFFIX}`)
       .map((obj) => ({
         key: obj.Key!,
         name: obj.Key!.replace(prefix, '').replace(/^[0-9a-f-]{36}-/, ''),
@@ -372,6 +378,102 @@ export class NeonService {
       }));
 
     return { bucket: NEON_UPLOAD_BUCKET, items };
+  }
+
+  async uploadProfileAvatar(userId: string, dataBase64: string) {
+    const validated = validateAndDecodeAvatar(dataBase64);
+    const key = avatarObjectKey(userId);
+    const s3 = this.getS3();
+
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: NEON_UPLOAD_BUCKET,
+        Key: key,
+        Body: validated.buffer,
+        ContentType: validated.contentType,
+        ContentDisposition: 'inline',
+        CacheControl: 'private, max-age=0, must-revalidate',
+      }),
+    );
+
+    const url = await getSignedUrl(
+      s3,
+      new GetObjectCommand({
+        Bucket: NEON_UPLOAD_BUCKET,
+        Key: key,
+        ResponseContentType: validated.contentType,
+        ResponseContentDisposition: 'inline',
+      }),
+      { expiresIn: 3600 },
+    );
+
+    return {
+      url,
+      contentType: validated.contentType,
+      size: validated.buffer.length,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  async getProfileAvatar(userId: string) {
+    const key = avatarObjectKey(userId);
+    if (
+      !process.env.AWS_ENDPOINT_URL_S3 ||
+      !process.env.AWS_ACCESS_KEY_ID ||
+      !process.env.AWS_SECRET_ACCESS_KEY
+    ) {
+      return { url: null };
+    }
+
+    const s3 = this.getS3();
+    try {
+      const head = await s3.send(
+        new HeadObjectCommand({
+          Bucket: NEON_UPLOAD_BUCKET,
+          Key: key,
+        }),
+      );
+      const responseContentType =
+        head.ContentType === 'image/jpeg' ||
+        head.ContentType === 'image/png' ||
+        head.ContentType === 'image/webp'
+          ? head.ContentType
+          : 'image/jpeg';
+      const url = await getSignedUrl(
+        s3,
+        new GetObjectCommand({
+          Bucket: NEON_UPLOAD_BUCKET,
+          Key: key,
+          ResponseContentType: responseContentType,
+          ResponseContentDisposition: 'inline',
+        }),
+        { expiresIn: 3600 },
+      );
+      return {
+        url,
+        contentType: responseContentType,
+        size: head.ContentLength || 0,
+        updatedAt: head.LastModified?.toISOString() || null,
+      };
+    } catch (err: any) {
+      const status = err?.$metadata?.httpStatusCode;
+      if (status === 404 || err?.name === 'NotFound' || err?.name === 'NoSuchKey') {
+        return { url: null };
+      }
+      throw err;
+    }
+  }
+
+  async deleteProfileAvatar(userId: string) {
+    const key = avatarObjectKey(userId);
+    const s3 = this.getS3();
+    await s3.send(
+      new DeleteObjectCommand({
+        Bucket: NEON_UPLOAD_BUCKET,
+        Key: key,
+      }),
+    );
+    return { ok: true };
   }
 
   async presignUserObject(userId: string, key: string) {

@@ -13,10 +13,13 @@ import {
   buildMaskedDraftPreview,
   escapeHtml,
   formatResendOtpError,
+  formatTermiiEmailOtpError,
   formatWhatsAppOtpError,
   maskOtpTarget,
   normalizeOtpTargetInput,
+  normalizeTermiiBaseUrl,
   sanitizeDraftIntro,
+  sanitizeSecretEnv,
 } from './otp-errors';
 
 export const OTP_RESEND_COOLDOWN_MS = 60_000;
@@ -85,12 +88,27 @@ export class OtpService {
   }
 
   getChannelStatus() {
-    const emailConfigured = Boolean((process.env.RESEND_API_KEY || '').trim());
+    const termiiKey = Boolean(sanitizeSecretEnv(process.env.TERMII_API_KEY));
+    const termiiConfigRaw = sanitizeSecretEnv(process.env.TERMII_EMAIL_CONFIG_ID);
+    const termiiEmailConfigFormat = !termiiConfigRaw
+      ? 'missing'
+      : /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            termiiConfigRaw,
+          )
+        ? 'uuid'
+        : termiiConfigRaw.includes('@')
+          ? 'email'
+          : 'other';
+    const termiiEmailConfigured =
+      termiiKey &&
+      Boolean(termiiConfigRaw) &&
+      process.env.TERMII_EMAIL_ENABLED !== 'false';
+    const resendConfigured = Boolean((process.env.RESEND_API_KEY || '').trim());
+    const emailConfigured = termiiEmailConfigured || resendConfigured;
     const metaWaConfigured = Boolean(
       (process.env.WHATSAPP_ACCESS_TOKEN || '').trim() &&
         (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim(),
     );
-    const termiiKey = Boolean((process.env.TERMII_API_KEY || '').trim());
     const termiiWaConfigured =
       termiiKey && process.env.TERMII_WHATSAPP_ENABLED === 'true';
     const whatsappConfigured = metaWaConfigured || termiiWaConfigured;
@@ -99,8 +117,16 @@ export class OtpService {
       (process.env.GEMINI_API_KEY || '').trim(),
     );
 
+    const resendFrom = (process.env.RESEND_FROM || 'AJO ComFi <onboarding@resend.dev>').trim();
+    const resendUsingSandboxSender =
+      resendConfigured && /onboarding@resend\.dev/i.test(resendFrom);
+
     return {
       emailConfigured,
+      termiiEmailConfigured,
+      termiiEmailConfigFormat,
+      resendConfigured,
+      resendUsingSandboxSender,
       whatsappConfigured,
       smsConfigured,
       aiAssistantConfigured,
@@ -191,11 +217,72 @@ export class OtpService {
 
     try {
       if (channel === 'email') {
+        const termiiKey = sanitizeSecretEnv(process.env.TERMII_API_KEY);
+        const termiiEmailConfigId = sanitizeSecretEnv(
+          process.env.TERMII_EMAIL_CONFIG_ID,
+        );
+        const termiiEmailEnabled =
+          Boolean(termiiKey && termiiEmailConfigId) &&
+          process.env.TERMII_EMAIL_ENABLED !== 'false';
         const resendKey = (process.env.RESEND_API_KEY || '').trim();
+
+        let termiiErrorMsg: string | null = null;
+        if (termiiEmailEnabled) {
+          if (termiiEmailConfigId.includes('@')) {
+            console.warn(
+              '[OtpService] TERMII_EMAIL_CONFIG_ID is set to an email address instead of a UUID.',
+            );
+            await rollbackUndelivered();
+            throw new BadRequestException(
+              'We could not send your verification code right now. Please try again shortly.',
+            );
+          }
+          const baseUrl = normalizeTermiiBaseUrl(process.env.TERMII_BASE_URL);
+          const termiiRes = await fetch(`${baseUrl}/api/email/otp/send`, {
+            method: 'POST',
+            signal: AbortSignal.timeout(10_000),
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              api_key: termiiKey,
+              email_address: key,
+              code,
+              email_configuration_id: termiiEmailConfigId,
+            }),
+          });
+          if (termiiRes.ok) {
+            return {
+              sent: true,
+              channel: 'email' as const,
+              maskedTarget,
+              draftedMessagePreview,
+            };
+          }
+          const errBody = (await termiiRes.json().catch(() => null)) as
+            | { message?: string; error?: string }
+            | null;
+          termiiErrorMsg = formatTermiiEmailOtpError(termiiRes.status, errBody);
+          console.warn(
+            `[OtpService] Termii email OTP failed (${termiiRes.status}): ${termiiErrorMsg}`,
+          );
+          const resendFrom = (
+            process.env.RESEND_FROM || 'AJO ComFi <onboarding@resend.dev>'
+          ).trim();
+          const resendIsSandbox = /onboarding@resend\.dev/i.test(resendFrom);
+          if (!resendKey || resendIsSandbox) {
+            await rollbackUndelivered();
+            throw new BadRequestException(
+              'We could not send your verification code right now. Please try again shortly.',
+            );
+          }
+        }
+
         if (resendKey) {
           const escapedIntro = escapeHtml(safeIntro);
           const res = await fetch('https://api.resend.com/emails', {
             method: 'POST',
+            signal: AbortSignal.timeout(10_000),
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${resendKey}`,
@@ -212,8 +299,13 @@ export class OtpService {
             const errBody = (await res.json().catch(() => null)) as
               | { message?: string; name?: string }
               | null;
+            console.warn(
+              `[OtpService] Resend email OTP failed (${res.status}): ${formatResendOtpError(res.status, errBody)}`,
+            );
             await rollbackUndelivered();
-            throw new BadRequestException(formatResendOtpError(res.status, errBody));
+            throw new BadRequestException(
+              'We could not send your verification code right now. Please try again shortly.',
+            );
           }
           return {
             sent: true,

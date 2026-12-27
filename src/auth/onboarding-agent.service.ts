@@ -163,7 +163,7 @@ export class OnboardingAgentService {
 
     if (!this.client) {
       throw new BadRequestException(
-        'AI onboarding assistant is unavailable until GEMINI_API_KEY is configured on the server.',
+        'Our assistant is temporarily unavailable. You can still sign up directly below.',
       );
     }
 
@@ -211,24 +211,11 @@ export class OnboardingAgentService {
       }
       if (/RESOURCE_EXHAUSTED/i.test(detail) || err?.status === 429) {
         throw new BadRequestException(
-          'Onboarding assistant is temporarily busy. Please try again in a moment.',
+          'Our assistant is temporarily busy. Please try again in a moment.',
         );
       }
-      let safeReason = '';
-      try {
-        const parsed = JSON.parse(rawBody);
-        const entry = Array.isArray(parsed) ? parsed[0] : parsed;
-        if (entry?.error?.message && typeof entry.error.message === 'string') {
-          safeReason = entry.error.message.slice(0, 180);
-        }
-      } catch {
-        const jsonMatch = detail.match(/"message"\s*:\s*"([^"]{1,180})"/);
-        if (jsonMatch?.[1]) safeReason = jsonMatch[1];
-      }
       throw new BadRequestException(
-        safeReason
-          ? `Onboarding assistant error: ${safeReason}`
-          : 'Onboarding assistant could not process that request right now.',
+        'We could not process that request right now. Please try again in a moment.',
       );
     }
 

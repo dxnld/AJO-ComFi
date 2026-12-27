@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -108,10 +109,41 @@ class OpenPaperTradeDto {
   stopLossPrice!: number;
 }
 
+class GrantAgentCreatorDto {
+  @IsString()
+  @Length(2, 120)
+  identifier!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 120)
+  note?: string;
+}
+
 @UseGuards(JwtAuthGuard)
 @Controller('agents')
 export class BeeAgentsController {
   constructor(private agents: BeeAgentsService) {}
+
+  @Get('access')
+  access(@Req() req: any) {
+    return this.agents.getAgentAccess(req.user.sub);
+  }
+
+  @Get('authorized-creators')
+  listAuthorizedCreators(@Req() req: any) {
+    return this.agents.listAuthorizedCreators(req.user.sub);
+  }
+
+  @Post('authorized-creators')
+  grantAuthorizedCreator(@Body() d: GrantAgentCreatorDto, @Req() req: any) {
+    return this.agents.grantAgentCreator(req.user.sub, d.identifier, d.note);
+  }
+
+  @Delete('authorized-creators/:userId')
+  revokeAuthorizedCreator(@Param('userId') userId: string, @Req() req: any) {
+    return this.agents.revokeAgentCreator(req.user.sub, userId);
+  }
 
   @Get('directory')
   directory() {
@@ -138,8 +170,8 @@ export class BeeAgentsController {
   }
 
   @Post('sweep')
-  sweep() {
-    return this.agents.runAutonomousSweep();
+  sweep(@Req() req: any) {
+    return this.agents.runAdminAutonomousSweep(req.user.sub);
   }
 
   @UseGuards(PinGuard)
@@ -171,8 +203,8 @@ export class BeeAgentsController {
   }
 
   @Post(':agentId/step')
-  async runAgentStep(@Param('agentId') agentId: string) {
-    await this.agents.processCircleRoundForAgent(agentId);
+  async runAgentStep(@Param('agentId') agentId: string, @Req() req: any) {
+    await this.agents.runOwnedAgentStep(req.user.sub, agentId);
     return { stepped: true };
   }
 
@@ -199,8 +231,14 @@ export class BeeAgentsController {
   agentToAgentLoan(
     @Param('agentId') agentId: string,
     @Body() d: AgentToAgentLoanDto,
+    @Req() req: any,
   ) {
-    return this.agents.createAgentToAgentLoan(agentId, d.borrowerAgentId, d);
+    return this.agents.createOwnedAgentToAgentLoan(
+      req.user.sub,
+      agentId,
+      d.borrowerAgentId,
+      d,
+    );
   }
 
   @UseGuards(PinGuard)

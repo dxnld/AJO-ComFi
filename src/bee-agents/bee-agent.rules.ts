@@ -5,6 +5,7 @@ export const MAX_AGENT_DAILY_NGN = 200_000;
 export const MIN_LOAN_BORROWER_SCORE = 600;
 export const MIN_AGENT_RESERVE_PCT = 20;
 export const MAX_PAPER_TRADE_BALANCE_PCT = 10;
+export const DEFAULT_AGENT_OWNER_EMAIL = 'dondeeglo@gmail.com';
 
 export type AgentMode = 'simulated' | 'live';
 export type AgentStatus = 'ACTIVE' | 'PAUSED' | 'STOPPED';
@@ -20,6 +21,26 @@ export function getAgentMode(raw = process.env.AGENT_MODE): AgentMode {
 
 export function isAgentLendingEnabled(raw = process.env.LENDING_ENABLED): boolean {
   return (raw || '').trim().toLowerCase() === 'true';
+}
+
+export function getAgentAdminEmails(raw = process.env.AGENT_ADMIN_EMAILS): string[] {
+  const configured = (raw || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (configured.length > 0) {
+    return Array.from(new Set(configured));
+  }
+  return [DEFAULT_AGENT_OWNER_EMAIL];
+}
+
+export function isAgentAdminEmail(
+  email?: string | null,
+  raw = process.env.AGENT_ADMIN_EMAILS,
+): boolean {
+  const clean = (email || '').trim().toLowerCase();
+  if (!clean) return false;
+  return getAgentAdminEmails(raw).includes(clean);
 }
 
 export function evaluateSafetyCaps(input: {

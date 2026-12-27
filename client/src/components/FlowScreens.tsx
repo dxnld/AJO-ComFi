@@ -1,15 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Check,
-  Delete,
   Fingerprint,
   Lock,
   ShieldCheck,
 } from 'lucide-react';
 import { apiCall, naira, shortDate } from '../api';
 import { NotificationItem, PinFlow, ReceiptData, ReviewData } from '../types';
+import { SpiderEmptyState } from './SpiderEmptyState';
 
 export const ReviewScreen: React.FC<{
   data: ReviewData;
@@ -91,6 +91,12 @@ export const PinScreen: React.FC<{
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 80);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const submitPin = async (code: string) => {
     if (busy || code.length !== 4) return;
@@ -104,42 +110,21 @@ export const PinScreen: React.FC<{
       setPinError(e.message || 'That transaction PIN is not right.');
       onNotify(e.message, true);
       setPin('');
+      window.setTimeout(() => inputRef.current?.focus(), 80);
     } finally {
       setBusy(false);
     }
   };
 
-  const pushDigit = (digit: string) => {
-    if (busy || pin.length >= 4) return;
+  const handlePinChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (busy) return;
+    const next = e.target.value.replace(/\D/g, '').slice(0, 4);
     setPinError(null);
-    const next = pin + digit;
     setPin(next);
     if (next.length === 4) {
       void submitPin(next);
     }
   };
-
-  const popDigit = () => {
-    if (busy || pin.length === 0) return;
-    setPinError(null);
-    setPin((prev) => prev.slice(0, -1));
-  };
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key >= '0' && e.key <= '9') {
-        e.preventDefault();
-        pushDigit(e.key);
-      } else if (e.key === 'Backspace') {
-        e.preventDefault();
-        popDigit();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
-
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
     <div className="max-w-md mx-auto space-y-6 py-2">
@@ -169,7 +154,7 @@ export const PinScreen: React.FC<{
         </p>
       </div>
 
-      <div className="text-center space-y-4">
+      <div className="text-center space-y-5">
         <p
           className={`text-xs font-medium ${
             pinError ? 'text-red-400' : 'text-[var(--c-muted)]'
@@ -178,13 +163,30 @@ export const PinScreen: React.FC<{
           {pinError || 'Enter your 4-digit transaction PIN'}
         </p>
 
-        <div className="flex items-center justify-center gap-4 py-1">
+        <div
+          className="relative flex items-center justify-center gap-4 py-3 cursor-text"
+          onClick={() => inputRef.current?.focus()}
+        >
+          <input
+            ref={inputRef}
+            type="password"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="one-time-code"
+            maxLength={4}
+            autoFocus
+            disabled={busy}
+            value={pin}
+            onChange={handlePinChange}
+            aria-label="4-digit transaction PIN"
+            className="absolute inset-0 w-full h-full opacity-0 cursor-text"
+          />
           {Array.from({ length: 4 }).map((_, idx) => {
             const filled = idx < pin.length;
             return (
               <span
                 key={idx}
-                className={`w-3.5 h-3.5 rounded-full transition-colors border ${
+                className={`w-4 h-4 rounded-full transition-colors border pointer-events-none ${
                   pinError
                     ? 'bg-red-400 border-red-400'
                     : filled
@@ -195,53 +197,26 @@ export const PinScreen: React.FC<{
             );
           })}
         </div>
-      </div>
 
-      <div className="grid grid-cols-3 gap-3 max-w-xs mx-auto pt-2">
-        {keys.map((k) => (
+        <div className="flex flex-col items-center gap-4 pt-2">
           <button
-            key={k}
             type="button"
             disabled={busy}
-            onClick={() => pushDigit(k)}
-            className="h-14 rounded-2xl surface-card text-xl font-bold num hover:bg-[var(--c-surface-2)] active:scale-95 transition-transform disabled:opacity-50"
+            onClick={() => inputRef.current?.focus()}
+            aria-label="Use fingerprint or enter PIN"
+            className="w-14 h-14 rounded-full surface-card flex items-center justify-center text-[var(--c-lilac)] hover:bg-[var(--c-surface-2)] active:scale-95 transition-transform disabled:opacity-50"
           >
-            {k}
+            <Fingerprint className="w-7 h-7" />
           </button>
-        ))}
 
-        <div className="h-14 flex items-center justify-center text-[var(--c-lilac)]">
-          <Fingerprint className="w-5 h-5 opacity-70" />
+          <button
+            type="button"
+            onClick={onForgotPin}
+            className="text-xs font-semibold text-[var(--c-lilac)] hover:underline"
+          >
+            Forgot transaction PIN?
+          </button>
         </div>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => pushDigit('0')}
-          className="h-14 rounded-2xl surface-card text-xl font-bold num hover:bg-[var(--c-surface-2)] active:scale-95 transition-transform disabled:opacity-50"
-        >
-          0
-        </button>
-
-        <button
-          type="button"
-          disabled={busy}
-          onClick={popDigit}
-          aria-label="Delete digit"
-          className="h-14 rounded-2xl flex items-center justify-center text-[var(--c-lilac)] hover:bg-[var(--c-surface)] active:scale-95 transition-transform"
-        >
-          <Delete className="w-5 h-5" />
-        </button>
-      </div>
-
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={onForgotPin}
-          className="text-xs font-semibold text-[var(--c-lilac)] hover:underline"
-        >
-          Forgot transaction PIN?
-        </button>
       </div>
     </div>
   );
@@ -426,8 +401,11 @@ export const NotificationsScreen: React.FC<{
       </p>
 
       {filtered.length === 0 ? (
-        <div className="surface-card rounded-2xl p-6 text-center text-xs text-[var(--c-muted)]">
-          Nothing here yet.
+        <div className="surface-card rounded-2xl">
+          <SpiderEmptyState
+            title="Nothing here yet"
+            body="Your alerts and updates will appear here."
+          />
         </div>
       ) : (
         <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">

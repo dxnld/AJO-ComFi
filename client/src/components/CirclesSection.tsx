@@ -246,8 +246,12 @@ export const CirclesListView: React.FC<{
                 GROUPS YOU CAN JOIN
               </div>
               {matchingPublic.length === 0 ? (
-                <div className="surface-card rounded-2xl p-5 text-xs text-[var(--c-muted)]">
-                  No open public groups match "{circleQ}".
+                <div className="surface-card rounded-2xl">
+                  <SpiderEmptyState
+                    compact
+                    title="No matching groups"
+                    body={`No open public groups match "${circleQ}".`}
+                  />
                 </div>
               ) : (
                 <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -1563,8 +1567,12 @@ export const CircleDetailView: React.FC<{
 
           <div className="space-y-3 min-h-[260px] max-h-[55vh] overflow-y-auto pr-1">
             {messages.length === 0 ? (
-              <div className="surface-card rounded-2xl p-6 text-center text-xs text-[var(--c-muted)]">
-                No messages yet. Say hello to your circle members.
+              <div className="surface-card rounded-2xl">
+                <SpiderEmptyState
+                  compact
+                  title="No messages yet"
+                  body="Say hello to your circle members."
+                />
               </div>
             ) : (
               messages.map((m) => {
@@ -2016,9 +2024,11 @@ export const CircleDetailView: React.FC<{
               ))}
 
             {memberFilter === 'agents' && agentMembers.length === 0 && (
-              <div className="p-5 text-xs text-[var(--c-muted)]">
-                No autonomous Bee Agents have joined this circle yet.
-              </div>
+              <SpiderEmptyState
+                compact
+                title="No Bee Agents yet"
+                body="No autonomous Bee Agents have joined this circle."
+              />
             )}
           </div>
         </div>
@@ -2510,8 +2520,11 @@ export const CircleDetailView: React.FC<{
           </p>
 
           {former.length === 0 ? (
-            <div className="surface-card rounded-2xl p-5 text-xs text-[var(--c-muted)]">
-              No archived member records yet.
+            <div className="surface-card rounded-2xl">
+              <SpiderEmptyState
+                compact
+                title="No archived member records yet"
+              />
             </div>
           ) : (
             <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">

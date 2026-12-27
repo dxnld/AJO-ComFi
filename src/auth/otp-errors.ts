@@ -105,6 +105,50 @@ export function formatResendOtpError(
   return msg || 'Failed to send verification email';
 }
 
+export function normalizeTermiiBaseUrl(raw?: string | null): string {
+  const fallback = 'https://api.termii.com';
+  const cleaned = (raw || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return fallback;
+  try {
+    const u = new URL(cleaned.startsWith('http') ? cleaned : `https://${cleaned}`);
+    if (u.protocol !== 'https:') return fallback;
+    const host = u.hostname.toLowerCase();
+    if (host !== 'termii.com' && !host.endsWith('.termii.com')) return fallback;
+    return `https://${host}`;
+  } catch {
+    return fallback;
+  }
+}
+
+export function sanitizeSecretEnv(raw?: string | null): string {
+  return (raw || '')
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
+}
+
+export function formatTermiiEmailOtpError(
+  status: number,
+  body?: { message?: string; error?: string } | null,
+): string {
+  const raw = String(body?.message || body?.error || '')
+    .replace(/\bTL[A-Za-z0-9]{15,}\b/g, '[redacted]')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .trim()
+    .slice(0, 180);
+  if (status === 401 || /invalid api key|unauthorized/i.test(raw)) {
+    return 'Termii API key looks invalid. Update TERMII_API_KEY in Settings > Secrets.';
+  }
+  if (/email.?config|configuration/i.test(raw)) {
+    const detail = raw ? ` (${raw})` : '';
+    return `Termii email configuration ID was rejected${detail}. Copy the exact UUID Email Configuration ID from your Termii dashboard (not an email address or sender ID) into TERMII_EMAIL_CONFIG_ID in Settings > Secrets.`;
+  }
+  if (/insufficient balance|balance/i.test(raw)) {
+    return 'Termii account balance is too low to send verification emails. Top up your Termii wallet.';
+  }
+  return raw || 'Failed to send verification email via Termii';
+}
+
 export function formatWhatsAppOtpError(
   status: number,
   body?: { error?: { message?: string; code?: number } } | null,

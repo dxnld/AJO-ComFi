@@ -23,13 +23,26 @@ import {
   evaluateLoanDecision,
   evaluatePaperTradeOpen,
   evaluateSafetyCaps,
+  getAgentAdminEmails,
   getAgentMode,
+  isAgentAdminEmail,
   isAgentLendingEnabled,
   isAgentsGloballyEnabled,
   MAX_AGENT_DAILY_NGN,
   MAX_AGENT_LIVE_TX_NGN,
   PaperSide,
 } from './bee-agent.rules';
+
+interface AgentCreatorGrantRow {
+  id: string;
+  userId: string;
+  username: string;
+  email: string | null;
+  grantedByUserId: string;
+  grantedByEmail: string | null;
+  note: string | null;
+  createdAt: Date;
+}
 
 const ERC20_ABI = [
   'function decimals() view returns (uint8)',
@@ -52,6 +65,8 @@ function deterministicWallet(seed: string): string {
 export class BeeAgentsService implements OnModuleInit {
   private readonly liveTxOverride?: LiveTxExecutor;
   private seededSystem = false;
+  private tablesReady = false;
+  private inMemoryGrants = new Map<string, AgentCreatorGrantRow>();
 
   constructor(
     private prisma: PrismaService,
@@ -147,10 +162,238 @@ export class BeeAgentsService implements OnModuleInit {
         "openedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
         "closedAt" TIMESTAMP(3)
       )`,
+      `CREATE TABLE IF NOT EXISTS "AgentCreatorGrant" (
+        "id" TEXT NOT NULL PRIMARY KEY,
+        "userId" TEXT NOT NULL UNIQUE,
+        "username" TEXT NOT NULL,
+        "email" TEXT,
+        "grantedByUserId" TEXT NOT NULL,
+        "grantedByEmail" TEXT,
+        "note" TEXT,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`,
     ];
     for (const stmt of ddl) {
       await (this.prisma as any).$executeRawUnsafe(stmt);
     }
+    this.tablesReady = true;
+  }
+
+  private async ensureTablesReady() {
+    if (this.tablesReady || this.prisma.isInMemory?.()) return;
+    await this.ensurePostgresTables().catch(() => {});
+  }
+
+  private useInMemoryGrants(): boolean {
+    return Boolean(
+      this.prisma.isInMemory?.() ||
+        typeof (this.prisma as any).$queryRaw !== 'function',
+    );
+  }
+
+  async isAgentAdmin(userId: string): Promise<boolean> {
+    if (!userId) return false;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true },
+    });
+    return isAgentAdminEmail(user?.email);
+  }
+
+  async assertAgentAdmin(userId: string) {
+    const ok = await this.isAgentAdmin(userId);
+    if (!ok) {
+      throw new ForbiddenException(
+        'Only the AJO owner can manage authorized agent creators.',
+      );
+    }
+  }
+
+  private async findGrantByUserId(
+    userId: string,
+  ): Promise<AgentCreatorGrantRow | null> {
+    if (this.useInMemoryGrants()) {
+      return this.inMemoryGrants.get(userId) || null;
+    }
+    await this.ensureTablesReady();
+    const rows = await (this.prisma as any).$queryRaw<AgentCreatorGrantRow[]>`
+      SELECT "id", "userId", "username", "email", "grantedByUserId", "grantedByEmail", "note", "createdAt"
+      FROM "AgentCreatorGrant"
+      WHERE "userId" = ${userId}
+      LIMIT 1
+    `;
+    return rows?.[0] || null;
+  }
+
+  async getAgentAccess(userId: string): Promise<{
+    isAgentAdmin: boolean;
+    canCreateAgents: boolean;
+    grantedAt: Date | null;
+  }> {
+    const isAdmin = await this.isAgentAdmin(userId);
+    if (isAdmin) {
+      return { isAgentAdmin: true, canCreateAgents: true, grantedAt: null };
+    }
+    const grant = await this.findGrantByUserId(userId);
+    return {
+      isAgentAdmin: false,
+      canCreateAgents: Boolean(grant),
+      grantedAt: grant?.createdAt ? new Date(grant.createdAt) : null,
+    };
+  }
+
+  async assertCanCreateAgents(userId: string) {
+    const access = await this.getAgentAccess(userId);
+    if (!access.canCreateAgents) {
+      throw new ForbiddenException(
+        'Agent creation is restricted. Ask the AJO owner to authorize your account first.',
+      );
+    }
+  }
+
+  async listAuthorizedCreators(actorUserId: string) {
+    await this.assertAgentAdmin(actorUserId);
+    let grants: AgentCreatorGrantRow[] = [];
+    if (this.useInMemoryGrants()) {
+      grants = Array.from(this.inMemoryGrants.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+    } else {
+      await this.ensureTablesReady();
+      grants = await (this.prisma as any).$queryRaw<AgentCreatorGrantRow[]>`
+        SELECT "id", "userId", "username", "email", "grantedByUserId", "grantedByEmail", "note", "createdAt"
+        FROM "AgentCreatorGrant"
+        ORDER BY "createdAt" DESC
+      `;
+    }
+    const userIds = grants.map((g) => g.userId);
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, username: true, displayName: true, email: true },
+        })
+      : [];
+    const userMap = new Map(users.map((u: any) => [u.id, u]));
+
+    return {
+      adminEmails: getAgentAdminEmails(),
+      creators: grants.map((g) => {
+        const u: any = userMap.get(g.userId);
+        return {
+          id: g.id,
+          userId: g.userId,
+          username: u?.username || g.username,
+          displayName: u?.displayName || u?.username || g.username,
+          email: u?.email ?? g.email ?? null,
+          note: g.note || null,
+          grantedByUserId: g.grantedByUserId,
+          grantedByEmail: g.grantedByEmail || null,
+          createdAt: g.createdAt,
+        };
+      }),
+    };
+  }
+
+  async grantAgentCreator(
+    actorUserId: string,
+    identifier: string,
+    note?: string,
+  ) {
+    await this.assertAgentAdmin(actorUserId);
+    const raw = (identifier || '').trim().replace(/^@/, '').toLowerCase();
+    if (raw.length < 2) {
+      throw new BadRequestException('Enter a valid username or email address.');
+    }
+    const target = await this.prisma.user.findFirst({
+      where: raw.includes('@') ? { email: raw } : { username: raw },
+      select: { id: true, username: true, displayName: true, email: true },
+    });
+    if (!target) {
+      throw new NotFoundException(
+        'No AJO account found with that username or email.',
+      );
+    }
+    if (isAgentAdminEmail(target.email)) {
+      throw new BadRequestException(
+        'The AJO owner account already has full agent access.',
+      );
+    }
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { id: true, email: true },
+    });
+    const cleanNote = (note || '').trim().slice(0, 120) || null;
+    const existing = await this.findGrantByUserId(target.id);
+    if (existing) {
+      return {
+        id: existing.id,
+        userId: target.id,
+        username: target.username,
+        displayName: target.displayName || target.username,
+        email: target.email || null,
+        note: existing.note || null,
+        grantedByUserId: existing.grantedByUserId,
+        grantedByEmail: existing.grantedByEmail || null,
+        createdAt: existing.createdAt,
+        alreadyAuthorized: true,
+      };
+    }
+
+    const row: AgentCreatorGrantRow = {
+      id: randomUUID(),
+      userId: target.id,
+      username: target.username,
+      email: target.email || null,
+      grantedByUserId: actorUserId,
+      grantedByEmail: actor?.email || null,
+      note: cleanNote,
+      createdAt: new Date(),
+    };
+
+    if (this.useInMemoryGrants()) {
+      this.inMemoryGrants.set(target.id, row);
+    } else {
+      await this.ensureTablesReady();
+      await (this.prisma as any).$executeRaw`
+        INSERT INTO "AgentCreatorGrant" ("id", "userId", "username", "email", "grantedByUserId", "grantedByEmail", "note", "createdAt")
+        VALUES (${row.id}, ${row.userId}, ${row.username}, ${row.email}, ${row.grantedByUserId}, ${row.grantedByEmail}, ${row.note}, ${row.createdAt})
+        ON CONFLICT ("userId") DO UPDATE SET "note" = EXCLUDED."note"
+      `;
+    }
+
+    return {
+      ...row,
+      displayName: target.displayName || target.username,
+      alreadyAuthorized: false,
+    };
+  }
+
+  async revokeAgentCreator(actorUserId: string, targetUserId: string) {
+    await this.assertAgentAdmin(actorUserId);
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: { id: true, email: true },
+    });
+    if (target && isAgentAdminEmail(target.email)) {
+      throw new BadRequestException(
+        'Cannot revoke agent access from the AJO owner account.',
+      );
+    }
+    if (this.useInMemoryGrants()) {
+      const removed = this.inMemoryGrants.delete(targetUserId);
+      if (!removed) {
+        throw new NotFoundException('Authorized account not found.');
+      }
+      return { revoked: true, userId: targetUserId };
+    }
+    await this.ensureTablesReady();
+    const deleted = await (this.prisma as any).$executeRaw`
+      DELETE FROM "AgentCreatorGrant" WHERE "userId" = ${targetUserId}
+    `;
+    if (!deleted) {
+      throw new NotFoundException('Authorized account not found.');
+    }
+    return { revoked: true, userId: targetUserId };
   }
 
   async ensureSeededCommunityAgent() {
@@ -430,6 +673,7 @@ export class BeeAgentsService implements OnModuleInit {
     if (!isAgentsGloballyEnabled()) {
       throw new ForbiddenException('Bee Agents are stopped by AGENTS_ENABLED=false');
     }
+    await this.assertCanCreateAgents(ownerUserId);
     const existingMine = await this.prisma.agent.count({
       where: { ownerUserId },
     });
@@ -561,9 +805,11 @@ export class BeeAgentsService implements OnModuleInit {
 
     const commMap = new Map(communities.map((c: any) => [c.id, c]));
     const agentNameMap = new Map(allAgents.map((a: any) => [a.id, a.name]));
+    const access = await this.getAgentAccess(ownerUserId);
 
     return {
       config: this.getConfigSummary(),
+      access,
       fxRate,
       agents: myAgents.map((a: any) => this.serializeAgent(a)),
       directoryAgents: allAgents.map((a: any) => this.serializeAgent(a)),
@@ -1356,6 +1602,29 @@ export class BeeAgentsService implements OnModuleInit {
     );
 
     return { reference: ref, loan };
+  }
+
+  async createOwnedAgentToAgentLoan(
+    actorUserId: string,
+    lenderAgentId: string,
+    borrowerAgentId: string,
+    dto: { amount: number; interestRate?: number; termDays?: number },
+  ) {
+    await this.assertOwnedAgent(actorUserId, lenderAgentId);
+    return this.createAgentToAgentLoan(lenderAgentId, borrowerAgentId, dto);
+  }
+
+  async runOwnedAgentStep(actorUserId: string, agentId: string) {
+    const isAdmin = await this.isAgentAdmin(actorUserId);
+    if (!isAdmin) {
+      await this.assertOwnedAgent(actorUserId, agentId);
+    }
+    await this.processCircleRoundForAgent(agentId);
+  }
+
+  async runAdminAutonomousSweep(actorUserId: string) {
+    await this.assertAgentAdmin(actorUserId);
+    return this.runAutonomousSweep();
   }
 
   async createAgentToAgentLoan(

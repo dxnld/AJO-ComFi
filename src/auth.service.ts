@@ -11,6 +11,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from './prisma.service';
 import * as bcrypt from 'bcryptjs';
 import { isValidLoginPin, isValidTransactionPin } from './auth/pin-policy';
+import { isAgentAdminEmail } from './bee-agents/bee-agent.rules';
 
 export const DEMO_USER_USERNAME = 'judgedemo';
 export const DEMO_USER_EMAIL = 'judge.demo@ajocomfi.app';
@@ -483,6 +484,23 @@ export class AuthService implements OnModuleInit {
     if (email !== undefined) {
       const cleanEmail = email.trim().toLowerCase();
       if (cleanEmail) {
+        const currentEmail = (currentUser.email || '').trim().toLowerCase();
+        if (cleanEmail !== currentEmail && isAgentAdminEmail(cleanEmail)) {
+          const recentCutoff = new Date(Date.now() - 15 * 60 * 1000);
+          const verifiedOtp = await this.prisma.otp.findFirst({
+            where: {
+              phone: cleanEmail,
+              verified: true,
+              createdAt: { gte: recentCutoff },
+            },
+            orderBy: { createdAt: 'desc' },
+          });
+          if (!verifiedOtp) {
+            throw new BadRequestException(
+              'Verify this email address with a 6-digit code first.',
+            );
+          }
+        }
         const conflict = await this.prisma.user.findFirst({
           where: { email: cleanEmail, id: { not: userId } },
         });

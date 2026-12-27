@@ -50,6 +50,25 @@ export async function logoutSession(): Promise<void> {
   }
 }
 
+const TECHNICAL_ERROR_PATTERN =
+  /httpMeta|API error occurred|Settings\s*>\s*Secrets|GEMINI_API_KEY|TERMII_|RESEND_|WHATSAPP_ACCESS_TOKEN|Internal server error|ECONN|ETIMEDOUT|SyntaxError|PrismaClient|SELECT\s+|INSERT\s+|stack trace|\{"|\[\{/i;
+
+function toFriendlyErrorMessage(rawMessage: unknown, status: number): string {
+  const text = (Array.isArray(rawMessage) ? rawMessage.join(', ') : String(rawMessage || ''))
+    .trim();
+
+  if (text && !TECHNICAL_ERROR_PATTERN.test(text) && !/^\d{3}\s/.test(text)) {
+    return text;
+  }
+
+  if (status === 401) return 'Please sign in again to continue.';
+  if (status === 403) return 'You do not have permission to do that.';
+  if (status === 404) return 'We could not find what you were looking for.';
+  if (status === 429) return 'Too many requests. Please wait a moment and try again.';
+  if (status >= 500) return 'Something went wrong on our end. Please try again in a moment.';
+  return 'Something went wrong. Please try again.';
+}
+
 export async function apiCall<T = any>(
   path: string,
   opts: RequestInit = {},
@@ -80,11 +99,7 @@ export async function apiCall<T = any>(
   }
 
   if (!res.ok) {
-    const rawMsg = data?.message;
-    const message = Array.isArray(rawMsg)
-      ? rawMsg.join(', ')
-      : rawMsg || `Request failed (${res.status})`;
-    throw new Error(message);
+    throw new Error(toFriendlyErrorMessage(data?.message, res.status));
   }
 
   if (parseFailed && text.trim()) {

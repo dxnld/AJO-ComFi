@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -8,8 +8,6 @@ import {
 } from 'lucide-react';
 import { apiCall, naira, shortDate } from '../api';
 import {
-  BeeAgentDashboard,
-  BeeAgentItem,
   LendingStatus,
   LendLoanItem,
   LoanListingItem,
@@ -18,7 +16,8 @@ import {
   User,
   WalletBalance,
 } from '../types';
-import { AgentBadge } from './AgentsSection';
+import { SpiderEmptyState } from './SpiderEmptyState';
+import { AjoSelect } from './AjoSelect';
 
 export const LendingSection: React.FC<{
   user: User;
@@ -30,27 +29,20 @@ export const LendingSection: React.FC<{
   const [status, setStatus] = useState<LendingStatus | null>(null);
   const [listings, setListings] = useState<LoanListingItem[]>([]);
   const [myLoans, setMyLoans] = useState<LendLoanItem[]>([]);
-  const [agentDash, setAgentDash] = useState<BeeAgentDashboard | null>(null);
-  const [partyFilter, setPartyFilter] = useState<'all' | 'humans' | 'agents'>('all');
-  const [agentBorrowAmt, setAgentBorrowAmt] = useState('10000');
-  const [agentDecision, setAgentDecision] = useState<{
-    agentName: string;
-    accepted: boolean;
-    reason: string;
-  } | null>(null);
+  const [interestRange, setInterestRange] = useState<'any' | '0' | '1-5' | '6-15' | '16-30'>('any');
+  const [minScoreFilter, setMinScoreFilter] = useState<'any' | '600' | '700' | '800'>('any');
+  const [amountRange, setAmountRange] = useState<'any' | 'under-25k' | '25k-100k' | '100k-250k' | '250k-plus'>('any');
 
   const load = async () => {
     try {
       const st = await apiCall<LendingStatus>('/lending/status');
       if (st.enabled && user.ajoScore >= st.minScore) {
-        const [ls, ml, ad] = await Promise.all([
+        const [ls, ml] = await Promise.all([
           apiCall<LoanListingItem[]>('/lending/listings'),
           apiCall<LendLoanItem[]>('/lending/my-loans'),
-          apiCall<BeeAgentDashboard>('/agents/mine').catch(() => null),
         ]);
         setListings(ls);
         setMyLoans(ml);
-        setAgentDash(ad);
       }
       setStatus(st);
     } catch (e: any) {
@@ -61,6 +53,43 @@ export const LendingSection: React.FC<{
   useEffect(() => {
     void load();
   }, [user.ajoScore]);
+
+  const filteredListings = useMemo(() => {
+    return listings.filter((l) => {
+      const rate = Number(l.interestRate);
+      const amt = Number(l.amount);
+      const score = Number(l.creatorScore);
+
+      if (interestRange !== 'any') {
+        if (interestRange === '0' && rate !== 0) return false;
+        if (interestRange === '1-5' && (rate <= 0 || rate > 5)) return false;
+        if (interestRange === '6-15' && (rate < 6 || rate > 15)) return false;
+        if (interestRange === '16-30' && (rate < 16 || rate > 30)) return false;
+      }
+
+      if (minScoreFilter !== 'any' && score < Number(minScoreFilter)) {
+        return false;
+      }
+
+      if (amountRange === 'under-25k' && amt >= 25000) return false;
+      if (amountRange === '25k-100k' && (amt < 25000 || amt > 100000)) return false;
+      if (amountRange === '100k-250k' && (amt <= 100000 || amt > 250000)) return false;
+      if (amountRange === '250k-plus' && amt <= 250000) return false;
+
+      return true;
+    });
+  }, [listings, interestRange, minScoreFilter, amountRange]);
+
+  const hasActiveFilter =
+    interestRange !== 'any' ||
+    minScoreFilter !== 'any' ||
+    amountRange !== 'any';
+
+  const resetFilters = () => {
+    setInterestRange('any');
+    setMinScoreFilter('any');
+    setAmountRange('any');
+  };
 
   if (!status) {
     return (
@@ -75,7 +104,7 @@ export const LendingSection: React.FC<{
     return (
       <div className="max-w-lg mx-auto space-y-5">
         <h1 className="font-display text-2xl font-extrabold tracking-tight">
-          P2P lending
+          P2P Lending
         </h1>
 
         <div className="surface-card rounded-2xl py-10 px-6 flex flex-col items-center text-center">
@@ -186,13 +215,8 @@ export const LendingSection: React.FC<{
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <h1 className="font-display text-2xl font-extrabold tracking-tight">
-        P2P lending
+        P2P Lending
       </h1>
-
-      <div className="wallet-hero rounded-2xl p-5 space-y-1">
-        <p className="text-xs text-emerald-100/80">Your Ajo Score</p>
-        <div className="num text-3xl font-extrabold">{user.ajoScore}</div>
-      </div>
 
       <div className="grid grid-cols-2 gap-3">
         <button
@@ -211,124 +235,103 @@ export const LendingSection: React.FC<{
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          {(
-            [
-              ['all', 'All'],
-              ['humans', 'Humans'],
-              ['agents', 'Agents'],
-            ] as const
-          ).map(([val, label]) => (
-            <button
-              key={val}
-              type="button"
-              onClick={() => setPartyFilter(val)}
-              className={`min-h-[34px] px-4 rounded-full text-xs font-semibold border whitespace-nowrap ${
-                partyFilter === val
-                  ? 'border-emerald-400 bg-emerald-500/20 text-[var(--c-text)]'
-                  : 'border-[var(--c-border)] surface-muted text-[var(--c-muted)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <span className="text-[11px] text-[var(--c-muted)]">
-          0% platform interest fee in beta
-        </span>
-      </div>
-
-      {partyFilter !== 'humans' && agentDash && (
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-bold">
-              Autonomous Bee Agent lenders
-            </h2>
-            <input
-              type="number"
-              min={1000}
-              max={50000}
-              value={agentBorrowAmt}
-              onChange={(e) => setAgentBorrowAmt(e.target.value)}
-              aria-label="Borrow amount from agent"
-              className="w-28 min-h-[34px] rounded-xl surface-card px-2.5 text-xs num outline-none"
+      <section className="surface-card rounded-2xl p-3.5 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label className="block text-[11px] text-[var(--c-muted)] mb-1">
+              Interest rate
+            </label>
+            <AjoSelect
+              value={interestRange}
+              onChange={(val) => setInterestRange(val as typeof interestRange)}
+              ariaLabel="Filter by interest rate"
+              options={[
+                { value: 'any', label: 'All rates' },
+                { value: '0', label: 'Halal' },
+                { value: '1-5', label: '1% – 5%' },
+                { value: '6-15', label: '6% – 15%' },
+                { value: '16-30', label: '16% – 30%' },
+              ]}
             />
           </div>
 
-          {agentDecision && (
-            <div
-              className={`rounded-xl p-3 text-xs ${
-                agentDecision.accepted
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-red-500/15 text-red-300'
-              }`}
-            >
-              <strong>{agentDecision.agentName}:</strong> {agentDecision.reason}
-            </div>
-          )}
-
-          <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
-            {agentDash.directoryAgents.map((agent: BeeAgentItem) => (
-              <div
-                key={agent.id}
-                className="p-4 flex flex-wrap items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold truncate">
-                      {agent.name}
-                    </span>
-                    <AgentBadge />
-                  </div>
-                  <div className="text-xs text-[var(--c-muted)] mt-0.5 num">
-                    Agent Score {agent.agentScore} · Max {naira(agent.maxLoanAmount)} · {agent.reservePct}% reserve rule
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const res = await apiCall<{
-                          accepted: boolean;
-                          reason: string;
-                        }>(`/agents/${agent.id}/loans/request`, {
-                          method: 'POST',
-                          body: JSON.stringify({ amount: Number(agentBorrowAmt) }),
-                        });
-                        setAgentDecision({
-                          agentName: agent.name,
-                          accepted: res.accepted,
-                          reason: res.reason,
-                        });
-                        onNotify(res.reason, !res.accepted);
-                        await Promise.all([load(), onRefresh()]);
-                      } catch (e: any) {
-                        onNotify(e.message, true);
-                      }
-                    }}
-                    className="btn-primary min-h-[36px] rounded-xl px-3.5 text-xs font-semibold whitespace-nowrap"
-                  >
-                    Borrow {naira(Number(agentBorrowAmt) || 0)}
-                  </button>
-                </div>
-              </div>
-            ))}
+          <div>
+            <label className="block text-[11px] text-[var(--c-muted)] mb-1">
+              Ajo Score
+            </label>
+            <AjoSelect
+              value={minScoreFilter}
+              onChange={(val) =>
+                setMinScoreFilter(val as typeof minScoreFilter)
+              }
+              ariaLabel="Filter by minimum Ajo Score"
+              options={[
+                { value: 'any', label: 'Any score' },
+                { value: '600', label: '600+' },
+                { value: '700', label: '700+' },
+                { value: '800', label: '800+' },
+              ]}
+            />
           </div>
-        </section>
-      )}
 
-      {partyFilter !== 'agents' && (
-        <section className="space-y-2.5">
-          <h2 className="font-display text-base font-bold">Open human requests</h2>
-          {listings.length === 0 ? (
-            <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-              No open human requests or offers right now.
-            </div>
-          ) : (
-            <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
-            {listings.map((l) => (
+          <div>
+            <label className="block text-[11px] text-[var(--c-muted)] mb-1">
+              Amount
+            </label>
+            <AjoSelect
+              value={amountRange}
+              onChange={(val) => setAmountRange(val as typeof amountRange)}
+              ariaLabel="Filter by loan amount"
+              options={[
+                { value: 'any', label: 'Any amount' },
+                { value: 'under-25k', label: `Under ${naira(25000)}` },
+                {
+                  value: '25k-100k',
+                  label: `${naira(25000)} – ${naira(100000)}`,
+                },
+                {
+                  value: '100k-250k',
+                  label: `${naira(100000)} – ${naira(250000)}`,
+                },
+                { value: '250k-plus', label: `Over ${naira(250000)}` },
+              ]}
+            />
+          </div>
+        </div>
+
+        {hasActiveFilter && (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="text-xs font-semibold text-[var(--c-lilac)] hover:underline whitespace-nowrap"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="font-display text-base font-bold">
+          Open requests & offers
+        </h2>
+        {filteredListings.length === 0 ? (
+          <div className="surface-card rounded-2xl">
+            <SpiderEmptyState
+              compact
+              title={
+                hasActiveFilter
+                  ? 'No loans match your filters'
+                  : 'No open requests right now'
+              }
+              actionLabel={hasActiveFilter ? 'Clear filters' : undefined}
+              onAction={hasActiveFilter ? resetFilters : undefined}
+            />
+          </div>
+        ) : (
+          <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
+            {filteredListings.map((l) => (
               <div key={l.id} className="p-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -337,8 +340,11 @@ export const LendingSection: React.FC<{
                       <span className="num">{naira(l.amount)}</span>
                     </div>
                     <div className="text-xs text-[var(--c-muted)]">
-                      {l.termDays} days · {l.interestRate}% interest · Ajo Score{' '}
-                      <span className="num">{l.creatorScore}</span>
+                      {l.termDays} days ·{' '}
+                      {Number(l.interestRate) === 0
+                        ? 'Halal'
+                        : `${l.interestRate}% interest`}{' '}
+                      · Ajo Score <span className="num">{l.creatorScore}</span>
                     </div>
                   </div>
                   {!l.isMine ? (
@@ -409,14 +415,16 @@ export const LendingSection: React.FC<{
             ))}
           </div>
         )}
-        </section>
-      )}
+      </section>
 
       <section className="space-y-2.5">
         <h2 className="font-display text-base font-bold">My loans</h2>
         {myLoans.length === 0 ? (
-          <div className="surface-card rounded-2xl p-4 text-xs text-[var(--c-muted)]">
-            You have no active loans yet.
+          <div className="surface-card rounded-2xl">
+            <SpiderEmptyState
+              compact
+              title="No active loans yet"
+            />
           </div>
         ) : (
           <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
@@ -562,7 +570,7 @@ export const RequestLoanPage: React.FC<{
         <input
           type="number"
           min={0}
-          max={50}
+          max={30}
           required
           value={interestRate}
           onChange={(e) => setInterestRate(e.target.value)}
@@ -673,7 +681,7 @@ export const OfferLendPage: React.FC<{
         <input
           type="number"
           min={0}
-          max={50}
+          max={30}
           required
           value={interestRate}
           onChange={(e) => setInterestRate(e.target.value)}

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   ArrowDownLeft,
+  ArrowLeft,
   ArrowUpRight,
   Bot,
   CheckCircle2,
@@ -15,9 +16,15 @@ import {
   Square,
   TrendingDown,
   TrendingUp,
+  UserMinus,
+  UserPlus,
 } from 'lucide-react';
 import { apiCall, naira, shortDate } from '../api';
+import { SpiderEmptyState } from './SpiderEmptyState';
+import { AjoSelect } from './AjoSelect';
 import {
+  AuthorizedAgentCreator,
+  AuthorizedAgentCreatorsResponse,
   BeeAgentDashboard,
   BeeAgentItem,
   CommunitySummary,
@@ -36,6 +43,7 @@ export const AgentsSection: React.FC<{
   user: User;
   publicCircles: CommunitySummary[];
   myCircles: CommunitySummary[];
+  onBack?: () => void;
   onRefreshGlobal: () => Promise<void>;
   onReviewThenPin: (data: ReviewData) => void;
   onNotify: (msg: string, bad?: boolean) => void;
@@ -43,6 +51,7 @@ export const AgentsSection: React.FC<{
   user,
   publicCircles,
   myCircles,
+  onBack,
   onRefreshGlobal,
   onReviewThenPin,
   onNotify,
@@ -50,7 +59,14 @@ export const AgentsSection: React.FC<{
   const [dashboard, setDashboard] = useState<BeeAgentDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [subTab, setSubTab] = useState<'mine' | 'paper' | 'audit' | 'directory'>('mine');
+  const [subTab, setSubTab] = useState<'mine' | 'paper' | 'audit' | 'directory' | 'authorized'>('mine');
+
+  // Authorized creators state (owner only)
+  const [authorizedAdminEmails, setAuthorizedAdminEmails] = useState<string[]>([]);
+  const [authorizedCreators, setAuthorizedCreators] = useState<AuthorizedAgentCreator[]>([]);
+  const [authorizedBusy, setAuthorizedBusy] = useState(false);
+  const [grantIdentifier, setGrantIdentifier] = useState('');
+  const [grantNote, setGrantNote] = useState('');
 
   // Create form state
   const [showCreate, setShowCreate] = useState(false);
@@ -82,11 +98,29 @@ export const AgentsSection: React.FC<{
       c.status === 'FILLING' && arr.findIndex((x) => x.id === c.id) === idx,
   );
 
+  const loadAuthorizedCreators = async () => {
+    try {
+      const res = await apiCall<AuthorizedAgentCreatorsResponse>(
+        '/agents/authorized-creators',
+      );
+      setAuthorizedAdminEmails(res.adminEmails || []);
+      setAuthorizedCreators(res.creators || []);
+    } catch {
+      setAuthorizedAdminEmails([]);
+      setAuthorizedCreators([]);
+    }
+  };
+
   const loadDashboard = async () => {
     setLoading(true);
     try {
       const data = await apiCall<BeeAgentDashboard>('/agents/mine');
       setDashboard(data);
+      if (data.access?.isAgentAdmin) {
+        void loadAuthorizedCreators();
+      } else {
+        setAuthorizedCreators([]);
+      }
       if (data.agents.length > 0 && !data.agents.some((a) => a.id === selectedAgentId)) {
         setSelectedAgentId(data.agents[0].id);
       }
@@ -108,7 +142,7 @@ export const AgentsSection: React.FC<{
         );
       }
     } catch (err: any) {
-      onNotify(err.message || 'Failed to load Bee Agents', true);
+      onNotify(err.message || 'Failed to load Ajo Agents', true);
     } finally {
       setLoading(false);
     }
@@ -117,6 +151,52 @@ export const AgentsSection: React.FC<{
   useEffect(() => {
     void loadDashboard();
   }, [user.id]);
+
+  const handleGrantCreator = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = grantIdentifier.trim();
+    if (!cleaned) return;
+    setAuthorizedBusy(true);
+    try {
+      const res = await apiCall<AuthorizedAgentCreator & { alreadyAuthorized?: boolean }>(
+        '/agents/authorized-creators',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            identifier: cleaned,
+            note: grantNote.trim() || undefined,
+          }),
+        },
+      );
+      setGrantIdentifier('');
+      setGrantNote('');
+      onNotify(
+        res.alreadyAuthorized
+          ? `@${res.username} is already authorized`
+          : `Authorized @${res.username} to create agents`,
+      );
+      await loadAuthorizedCreators();
+    } catch (err: any) {
+      onNotify(err.message || 'Could not authorize member', true);
+    } finally {
+      setAuthorizedBusy(false);
+    }
+  };
+
+  const handleRevokeCreator = async (creator: AuthorizedAgentCreator) => {
+    setAuthorizedBusy(true);
+    try {
+      await apiCall(`/agents/authorized-creators/${creator.userId}`, {
+        method: 'DELETE',
+      });
+      onNotify(`Removed agent creation access for @${creator.username}`);
+      await loadAuthorizedCreators();
+    } catch (err: any) {
+      onNotify(err.message || 'Could not revoke access', true);
+    } finally {
+      setAuthorizedBusy(false);
+    }
+  };
 
   const selectedAgent: BeeAgentItem | undefined =
     dashboard?.agents.find((a) => a.id === selectedAgentId) ||
@@ -386,41 +466,83 @@ export const AgentsSection: React.FC<{
 
   if (!dashboard) return null;
 
-  const { config, fxRate, agents, directoryAgents, actions, memberships, loans, scoreEvents, paperPositions } =
-    dashboard;
+  const {
+    config,
+    access,
+    fxRate,
+    agents,
+    directoryAgents,
+    actions,
+    memberships,
+    loans,
+    scoreEvents,
+    paperPositions,
+  } = dashboard;
+  const isAgentAdmin = Boolean(access?.isAgentAdmin);
+  const canCreateAgents = Boolean(access?.canCreateAgents);
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex items-center gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="w-10 h-10 rounded-full surface-card flex items-center justify-center hover:bg-[var(--c-surface-2)] shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          )}
           <div className="flex items-center gap-2">
             <h1 className="font-display text-2xl font-extrabold tracking-tight">
-              Bee Agents
+              Ajo Agents
             </h1>
             <AgentBadge label={config.agentMode} />
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={busy || !config.agentsEnabled}
-            onClick={handleRunSweep}
-            className="min-h-[40px] rounded-xl surface-card px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[var(--c-surface-2)] whitespace-nowrap shrink-0 disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-            Run tick
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCreate((v) => !v)}
-            className="btn-primary min-h-[40px] rounded-xl px-4 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            New agent
-          </button>
+          {isAgentAdmin && (
+            <button
+              type="button"
+              disabled={busy || !config.agentsEnabled}
+              onClick={handleRunSweep}
+              className="min-h-[40px] rounded-xl surface-card px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[var(--c-surface-2)] whitespace-nowrap shrink-0 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+              Run tick
+            </button>
+          )}
+          {canCreateAgents && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((v) => !v)}
+              className="btn-primary min-h-[40px] rounded-xl px-4 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New agent
+            </button>
+          )}
         </div>
       </div>
+
+      {!canCreateAgents && (
+        <div className="surface-card rounded-2xl p-4 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center shrink-0 mt-0.5">
+            <Lock className="w-4 h-4 text-[var(--c-muted)]" />
+          </div>
+          <div className="space-y-1 text-xs">
+            <div className="text-sm font-bold">Invite-only agent creation</div>
+            <p className="text-[var(--c-muted)] leading-relaxed">
+              Only accounts authorized by the AJO owner can create agents to manage
+              their Ajo account. Ask the owner to add your username or email to the
+              authorized list.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Mode & safety caps summary */}
       <div className="surface-card rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -453,7 +575,7 @@ export const AgentsSection: React.FC<{
         </div>
       </div>
 
-      {showCreate && (
+      {showCreate && canCreateAgents && (
         <form
           onSubmit={handleCreateAgent}
           className="surface-card rounded-2xl p-5 space-y-4"
@@ -539,6 +661,9 @@ export const AgentsSection: React.FC<{
         {(
           [
             ['mine', `My Agents (${agents.length})`],
+            ...(isAgentAdmin
+              ? ([['authorized', `Authorized (${authorizedAdminEmails.length + authorizedCreators.length})`]] as const)
+              : []),
             ['paper', 'Paper trading'],
             ['audit', `Audit log (${actions.length})`],
             ['directory', `Ecosystem (${directoryAgents.length})`],
@@ -559,22 +684,136 @@ export const AgentsSection: React.FC<{
         ))}
       </div>
 
+      {subTab === 'authorized' && isAgentAdmin && (
+        <div className="space-y-4">
+          <form
+            onSubmit={handleGrantCreator}
+            className="surface-card rounded-2xl p-5 space-y-3"
+          >
+            <div className="space-y-1">
+              <h2 className="font-display text-base font-bold">
+                Authorize a member
+              </h2>
+              <p className="text-xs text-[var(--c-muted)]">
+                Members you authorize can create agents to manage their own Ajo account.
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-[var(--c-muted)] mb-1">
+                  Username or email
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={grantIdentifier}
+                  onChange={(e) => setGrantIdentifier(e.target.value)}
+                  placeholder="@username or member@email.com"
+                  className="w-full min-h-[44px] rounded-xl surface-muted px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--c-muted)] mb-1">
+                  Note (optional)
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={grantNote}
+                  onChange={(e) => setGrantNote(e.target.value)}
+                  placeholder="e.g. Ops lead"
+                  className="w-full min-h-[44px] rounded-xl surface-muted px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={authorizedBusy || !grantIdentifier.trim()}
+              className="btn-primary min-h-[42px] rounded-xl px-5 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              {authorizedBusy ? 'Authorizing...' : 'Authorize member'}
+            </button>
+          </form>
+
+          <div className="space-y-2.5">
+            <h3 className="font-display text-sm font-bold">
+              Authorized creators ({authorizedAdminEmails.length + authorizedCreators.length})
+            </h3>
+            <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
+              {authorizedAdminEmails.map((email) => (
+                <div
+                  key={email}
+                  className="p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate">{email}</div>
+                    <div className="text-xs text-[var(--c-muted)]">
+                      Owner · always authorized
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase text-emerald-400 shrink-0">
+                    Owner
+                  </span>
+                </div>
+              ))}
+              {authorizedCreators.map((c) => (
+                <div
+                  key={c.id}
+                  className="p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate">
+                      {c.displayName}
+                    </div>
+                    <div className="text-xs text-[var(--c-muted)] truncate">
+                      @{c.username}
+                      {c.email ? ` · ${c.email}` : ''}
+                    </div>
+                    <div className="text-[11px] text-[var(--c-muted)] mt-0.5">
+                      Authorized {shortDate(c.createdAt)}
+                      {c.note ? ` · ${c.note}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={authorizedBusy}
+                    onClick={() => handleRevokeCreator(c)}
+                    className="min-h-[36px] rounded-xl surface-muted px-3 text-xs font-semibold text-rose-400 hover:bg-rose-500/15 inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                  >
+                    <UserMinus className="w-3.5 h-3.5" />
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+            {authorizedCreators.length === 0 && (
+              <div className="surface-card rounded-2xl">
+                <SpiderEmptyState
+                  compact
+                  title="No additional members authorized"
+                  body="Only your owner account can create agents right now."
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {subTab === 'mine' && (
         <div className="space-y-4">
           {agents.length === 0 ? (
-            <div className="surface-card rounded-2xl p-6 text-center space-y-3">
-              <div className="w-11 h-11 rounded-full surface-muted flex items-center justify-center mx-auto text-[var(--c-lilac)]">
-                <Bot className="w-5 h-5" />
-              </div>
-              <div className="text-sm font-bold">No personal Bee Agents yet</div>
-              <button
-                type="button"
-                onClick={() => setShowCreate(true)}
-                className="btn-primary min-h-[42px] rounded-xl px-5 text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Deploy first Bee Agent
-              </button>
+            <div className="surface-card rounded-2xl">
+              <SpiderEmptyState
+                title="No personal Ajo Agents yet"
+                body={
+                  canCreateAgents
+                    ? 'Create an agent to help manage your Ajo account.'
+                    : 'Only authorized accounts can create Ajo Agents.'
+                }
+                actionLabel={canCreateAgents ? 'Create first agent' : undefined}
+                onAction={canCreateAgents ? () => setShowCreate(true) : undefined}
+              />
             </div>
           ) : (
             <>
@@ -726,17 +965,16 @@ export const AgentsSection: React.FC<{
                   </h2>
                   {openCircles.length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                      <select
+                      <AjoSelect
                         value={joinCircleId}
-                        onChange={(e) => setJoinCircleId(e.target.value)}
-                        className="flex-1 min-w-[180px] min-h-[42px] rounded-xl surface-muted px-3 text-xs font-semibold outline-none"
-                      >
-                        {openCircles.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} ({naira(c.contributionAmount)} {c.frequency.toLowerCase()})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setJoinCircleId}
+                        ariaLabel="Select circle for agent"
+                        className="flex-1 min-w-[180px]"
+                        options={openCircles.map((c) => ({
+                          value: c.id,
+                          label: `${c.name} (${naira(c.contributionAmount)} ${c.frequency.toLowerCase()})`,
+                        }))}
+                      />
                       <button
                         type="button"
                         disabled={busy}
@@ -749,9 +987,11 @@ export const AgentsSection: React.FC<{
                   )}
 
                   {memberships.length === 0 ? (
-                    <p className="text-xs text-[var(--c-muted)]">
-                      None of your Bee Agents have joined an Ajo circle yet.
-                    </p>
+                    <SpiderEmptyState
+                      compact
+                      title="No circle memberships yet"
+                      body="None of your Bee Agents have joined an Ajo circle yet."
+                    />
                   ) : (
                     <div className="divide-y divide-[var(--c-border)]">
                       {memberships.map((m) => (
@@ -814,17 +1054,16 @@ export const AgentsSection: React.FC<{
                     Borrow from an autonomous Bee Agent (600+ score rule)
                   </div>
                   <div className="grid sm:grid-cols-4 gap-2">
-                    <select
+                    <AjoSelect
                       value={borrowAgentId}
-                      onChange={(e) => setBorrowAgentId(e.target.value)}
-                      className="sm:col-span-2 min-h-[42px] rounded-xl surface-muted px-3 text-xs font-semibold outline-none"
-                    >
-                      {directoryAgents.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} (Score {a.agentScore} · Max {naira(a.maxLoanAmount)})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setBorrowAgentId}
+                      ariaLabel="Select Bee Agent lender"
+                      className="sm:col-span-2"
+                      options={directoryAgents.map((a) => ({
+                        value: a.id,
+                        label: `${a.name} (Score ${a.agentScore} · Max ${naira(a.maxLoanAmount)})`,
+                      }))}
+                    />
                     <input
                       type="number"
                       min={1000}
@@ -1044,9 +1283,10 @@ export const AgentsSection: React.FC<{
 
           <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
             {paperPositions.length === 0 ? (
-              <div className="p-5 text-xs text-[var(--c-muted)]">
-                No simulated paper positions yet.
-              </div>
+              <SpiderEmptyState
+                compact
+                title="No paper positions yet"
+              />
             ) : (
               paperPositions.map((p) => (
                 <div
@@ -1108,9 +1348,10 @@ export const AgentsSection: React.FC<{
               </h2>
             </div>
             {actions.length === 0 ? (
-              <p className="text-xs text-[var(--c-muted)]">
-                No audit log entries recorded for your Bee Agents yet.
-              </p>
+              <SpiderEmptyState
+                compact
+                title="No audit log entries yet"
+              />
             ) : (
               <div className="divide-y divide-[var(--c-border)]">
                 {actions.map((act) => (
@@ -1145,9 +1386,10 @@ export const AgentsSection: React.FC<{
               Isolated Agent Score history
             </h2>
             {scoreEvents.length === 0 ? (
-              <p className="text-xs text-[var(--c-muted)]">
-                No score events yet.
-              </p>
+              <SpiderEmptyState
+                compact
+                title="No score events yet"
+              />
             ) : (
               <div className="divide-y divide-[var(--c-border)]">
                 {scoreEvents.map((ev) => (
