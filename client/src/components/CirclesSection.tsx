@@ -299,21 +299,21 @@ export const CirclesListView: React.FC<{
               <div className="text-[11px] font-bold tracking-wider uppercase text-[var(--c-muted)]">
                 YOUR CIRCLES
               </div>
-              <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
+              <div className="space-y-2.5">
                 {activeCircles.map((c) => (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => onOpenCircle(c.id)}
-                    className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-[var(--c-surface-2)] first:rounded-t-2xl last:rounded-b-2xl"
+                    className="w-full surface-card rounded-[22px] text-left p-4 flex items-center justify-between gap-3 hover:bg-[var(--c-surface-2)]/70 transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full surface-muted flex items-center justify-center font-display text-sm font-bold text-[var(--c-lilac)] shrink-0">
+                      <div className="w-10 h-10 rounded-full ajo-icon-emerald flex items-center justify-center font-display text-sm font-extrabold shrink-0">
                         {c.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
                         <div className="text-sm font-bold truncate">{c.name}</div>
-                        <div className="text-xs text-[var(--c-muted)]">
+                        <div className="text-xs text-[var(--c-muted)] num">
                           {naira(c.contributionAmount)} · {c.frequency.toLowerCase()}
                           {c.status === 'COMPLETED'
                             ? ' · All cycles finished · Open chat'
@@ -660,6 +660,7 @@ export const CircleDetailView: React.FC<{
   );
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [reminding, setReminding] = useState(false);
   const [callRoom, setCallRoom] = useState<CallRoomSnapshot | null>(null);
   const [videoCallOpen, setVideoCallOpen] = useState(false);
   const [callLaunchMode, setCallLaunchMode] = useState<'video' | 'audio'>('video');
@@ -1032,6 +1033,29 @@ export const CircleDetailView: React.FC<{
       onNotify(e.message, true);
     } finally {
       setLifecycleBusy(false);
+    }
+  };
+
+  const handleRemindUnpaid = async () => {
+    if (reminding) return;
+    setReminding(true);
+    try {
+      const res = await apiCall<{ sent: number; cycle: number; unpaidCount: number }>(
+        `/communities/${communityId}/remind-unpaid`,
+        { method: 'POST' },
+      );
+      if (res.sent > 0) {
+        onNotify(
+          `Reminder sent to ${res.sent} unpaid member${res.sent === 1 ? '' : 's'}`,
+        );
+      } else {
+        onNotify('Everyone has already paid for this cycle');
+      }
+      await onRefreshGlobal();
+    } catch (e: any) {
+      onNotify(e.message || 'Could not send reminders', true);
+    } finally {
+      setReminding(false);
     }
   };
 
@@ -2227,18 +2251,19 @@ export const CircleDetailView: React.FC<{
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      onNotify(
-                        `Reminder noted for ${
-                          progress.memberCount - progress.contributedCount
-                        } unpaid member(s)`,
-                      )
+                    disabled={
+                      reminding ||
+                      progress.memberCount - progress.contributedCount <= 0
                     }
-                    className="w-full min-h-[42px] rounded-xl surface-muted text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[var(--c-surface-2)]"
+                    onClick={handleRemindUnpaid}
+                    className="w-full min-h-[42px] rounded-xl surface-muted text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[var(--c-surface-2)] disabled:opacity-50"
                   >
                     <Bell className="w-4 h-4" />
-                    Remind {progress.memberCount - progress.contributedCount}{' '}
-                    unpaid members
+                    {reminding
+                      ? 'Sending reminders...'
+                      : progress.memberCount - progress.contributedCount <= 0
+                        ? 'All members paid'
+                        : `Remind ${progress.memberCount - progress.contributedCount} unpaid member${progress.memberCount - progress.contributedCount === 1 ? '' : 's'}`}
                   </button>
                 </div>
               )}

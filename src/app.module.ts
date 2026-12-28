@@ -10,6 +10,8 @@ import { PinGuard } from './pin.guard';
 
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth.service';
+import { BiometricController } from './auth/biometric.controller';
+import { BiometricService } from './auth/biometric.service';
 
 import { OtpController } from './auth/otp.controller';
 import { OtpService } from './auth/otp.service';
@@ -85,6 +87,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     UsersController,
     CommunityCreateController,
     AuthController,
+    BiometricController,
     OtpController,
     PaystackController,
     WalletController,
@@ -106,6 +109,7 @@ const RUNTIME_JWT_SECRET = process.env.JWT_SECRET || randomBytes(32).toString('h
     PrismaService,
     PinGuard,
     AuthService,
+    BiometricService,
     OtpService,
     OnboardingAgentService,
     PaystackService,

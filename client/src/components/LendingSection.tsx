@@ -18,6 +18,8 @@ import {
 } from '../types';
 import { SpiderEmptyState } from './SpiderEmptyState';
 import { AjoSelect } from './AjoSelect';
+import { AllocationDonut, SuperscriptAmount } from './AjoLogo';
+import { summarizeLendingPool } from '../utils/visualMetrics';
 
 export const LendingSection: React.FC<{
   user: User;
@@ -79,6 +81,11 @@ export const LendingSection: React.FC<{
       return true;
     });
   }, [listings, interestRange, minScoreFilter, amountRange]);
+
+  const poolSummary = useMemo(
+    () => summarizeLendingPool(listings, myLoans),
+    [listings, myLoans],
+  );
 
   const hasActiveFilter =
     interestRange !== 'any' ||
@@ -213,7 +220,7 @@ export const LendingSection: React.FC<{
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-4">
       <h1 className="font-display text-2xl font-extrabold tracking-tight">
         P2P Lending
       </h1>
@@ -222,23 +229,23 @@ export const LendingSection: React.FC<{
         <button
           type="button"
           onClick={() => onNavigate('request-loan')}
-          className="btn-primary min-h-[46px] rounded-xl text-sm font-semibold"
+          className="btn-primary min-h-[48px] rounded-[16px] text-sm font-bold"
         >
           Request a loan
         </button>
         <button
           type="button"
           onClick={() => onNavigate('offer-lend')}
-          className="surface-card min-h-[46px] rounded-xl text-sm font-semibold hover:bg-[var(--c-surface-2)]"
+          className="ajo-outline-lilac min-h-[48px] rounded-[16px] text-sm font-bold"
         >
           Offer to lend
         </button>
       </div>
 
-      <section className="surface-card rounded-2xl p-3.5 space-y-3">
+      <section className="surface-card rounded-[22px] p-3.5 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <div>
-            <label className="block text-[11px] text-[var(--c-muted)] mb-1">
+            <label className="block text-[11px] font-medium text-[var(--c-muted)] mb-1">
               Interest rate
             </label>
             <AjoSelect
@@ -330,31 +337,65 @@ export const LendingSection: React.FC<{
             />
           </div>
         ) : (
-          <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
-            {filteredListings.map((l) => (
-              <div key={l.id} className="p-4 space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-bold">
-                      {l.creatorDisplayName} ·{' '}
-                      <span className="num">{naira(l.amount)}</span>
+          <div className="space-y-3">
+            {filteredListings.map((l) => {
+              const rateIsHalal = Number(l.interestRate) === 0;
+              const formattedAmt = naira(l.amount);
+              const sym = formattedAmt.replace(/[\d,.\s]+$/, '').replace(/\d.*/, '') || '₦';
+              const numVal = formattedAmt.replace(/^[^\d]+/, '');
+              return (
+              <div
+                key={l.id}
+                className="surface-card rounded-[22px] p-4 space-y-3"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                        l.direction === 'OFFER' ? 'ajo-icon-emerald' : 'ajo-icon-lilac'
+                      }`}
+                    >
+                      {(l.creatorDisplayName || 'M').slice(0, 2).toUpperCase()}
                     </div>
-                    <div className="text-xs text-[var(--c-muted)]">
-                      {l.termDays} days ·{' '}
-                      {Number(l.interestRate) === 0
-                        ? 'Halal'
-                        : `${l.interestRate}% interest`}{' '}
-                      · Ajo Score <span className="num">{l.creatorScore}</span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">
+                        {l.creatorDisplayName}
+                      </div>
+                      <div className="text-[11px] text-[var(--c-muted)]">
+                        {l.direction === 'OFFER' ? 'Offer to lend' : 'Loan request'} · {l.termDays} days
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${
+                      rateIsHalal
+                        ? 'ajo-icon-lilac'
+                        : 'ajo-icon-emerald'
+                    }`}
+                  >
+                    {rateIsHalal ? 'Halal' : `${l.interestRate}%`}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1 border-t border-[var(--c-border)]">
+                  <div className="space-y-1">
+                    <SuperscriptAmount
+                      symbol={sym}
+                      value={numVal}
+                      className="text-xl font-extrabold text-[var(--c-text)]"
+                    />
+                    <div className="text-[11px] text-[var(--c-muted)]">
+                      Score <span className="num font-bold text-[var(--c-text)]">{l.creatorScore}</span>
                     </div>
                   </div>
                   {!l.isMine ? (
                     <button
                       type="button"
                       onClick={() => handleBid(l.id)}
-                      className="text-[var(--c-muted)] hover:text-[var(--c-text)] flex items-center gap-1 text-xs font-semibold"
+                      className="btn-primary min-h-[38px] rounded-xl px-4 inline-flex items-center gap-1 text-xs font-bold shrink-0"
                     >
                       <span>{l.direction === 'OFFER' ? 'Apply' : 'Fund'}</span>
-                      <ChevronRight className="w-4 h-4" />
+                      <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   ) : (
                     <button
@@ -365,7 +406,7 @@ export const LendingSection: React.FC<{
                         });
                         await Promise.all([load(), onRefresh()]);
                       }}
-                      className="text-xs font-semibold text-red-400 hover:underline"
+                      className="min-h-[36px] rounded-xl px-3 surface-muted text-xs font-semibold text-red-400 hover:bg-red-500/10 shrink-0"
                     >
                       Cancel
                     </button>
@@ -412,9 +453,44 @@ export const LendingSection: React.FC<{
                     </div>
                   )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
+      </section>
+
+      <section className="surface-card rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-5">
+        <AllocationDonut
+          segments={poolSummary.segments}
+          size={112}
+          strokeWidth={16}
+          centerLabel={
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--c-muted)]">
+              Pool
+            </span>
+          }
+        />
+        <div className="flex-1 min-w-0 w-full space-y-2.5 text-center sm:text-left">
+          <div>
+            <div className="text-xs text-[var(--c-muted)]">
+              Lending Pool Overview
+            </div>
+            <div className="num text-xl font-extrabold text-[var(--c-text)] mt-0.5">
+              {naira(poolSummary.totalVolume)}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+            {poolSummary.segments.map((seg) => (
+              <div key={seg.label} className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span className="text-[var(--c-muted)] truncate">{seg.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section className="space-y-2.5">

@@ -4,6 +4,8 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpException,
+  HttpStatus,
   NotFoundException,
   Param,
   Post,
@@ -14,6 +16,11 @@ import { IsArray, IsOptional, IsString } from 'class-validator';
 import { randomInt } from 'crypto';
 import { PrismaService } from '../prisma.service';
 import { JwtAuthGuard } from '../auth/jwt.guard';
+import {
+  buildReminderNotification,
+  canSendReminder,
+  selectUnpaidMemberIds,
+} from './reminder.rules';
 
 class DrawDto {
   @IsOptional()
@@ -47,6 +54,8 @@ function collectionDate(start: Date, frequency: string, position: number) {
 @UseGuards(JwtAuthGuard)
 @Controller('communities')
 export class CommunityDrawController {
+  private readonly lastReminderAt = new Map<string, number>();
+
   constructor(private prisma: PrismaService) {}
 
   private async load(communityId: string) {
@@ -240,6 +249,73 @@ export class CommunityDrawController {
       collected: contributedCount * amount,
       target: memberCount * amount,
       iContributed: mine,
+    };
+  }
+
+  @Post(':communityId/remind-unpaid')
+  async remindUnpaid(@Param('communityId') communityId: string, @Req() req: any) {
+    const c = await this.ownerOnly(communityId, req);
+    if (c.status !== 'ACTIVE') {
+      throw new BadRequestException('Reminders can only be sent for active circles.');
+    }
+
+    const activeMembers = await this.prisma.communityMember.findMany({
+      where: { communityId, status: 'ACTIVE' },
+      select: { userId: true },
+    });
+
+    if (activeMembers.length > 0 && c.currentCycle > activeMembers.length) {
+      throw new BadRequestException('This circle has already completed all cycles.');
+    }
+
+    const paidRows = await this.prisma.contribution.findMany({
+      where: { communityId, cycle: c.currentCycle },
+      select: { userId: true },
+    });
+
+    const unpaidIds = selectUnpaidMemberIds(
+      activeMembers.map((m) => m.userId),
+      paidRows.map((p) => p.userId),
+    );
+
+    if (unpaidIds.length === 0) {
+      return { sent: 0, cycle: c.currentCycle, unpaidCount: 0 };
+    }
+
+    const cooldownKey = `${communityId}:${c.currentCycle}`;
+    const gate = canSendReminder(this.lastReminderAt.get(cooldownKey));
+    if (!gate.allowed) {
+      throw new HttpException(
+        `Reminder already sent recently. Try again in ${gate.retryAfterSec}s.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const sender = await this.prisma.user.findUnique({
+      where: { id: req.user.sub },
+      select: { displayName: true, username: true },
+    });
+
+    const payload = buildReminderNotification({
+      communityName: c.name,
+      cycle: c.currentCycle,
+      amount: Number(c.contributionAmount),
+      senderName: sender?.displayName || sender?.username || 'Your Ajo admin',
+    });
+
+    await this.prisma.notification.createMany({
+      data: unpaidIds.map((userId) => ({
+        userId,
+        title: payload.title,
+        body: payload.body,
+      })),
+    });
+
+    this.lastReminderAt.set(cooldownKey, Date.now());
+    return {
+      sent: unpaidIds.length,
+      cycle: c.currentCycle,
+      unpaidCount: unpaidIds.length,
     };
   }
 }

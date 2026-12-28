@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { JwtAuthGuard } from '../auth/jwt.guard';
 
@@ -28,5 +28,17 @@ export class NotificationsController {
       data: { read: true },
     });
     return { ok: true };
+  }
+
+  @Post(':id/read')
+  async readOne(@Param('id') id: string, @Req() req: any) {
+    await this.prisma.notification.updateMany({
+      where: { id, userId: req.user.sub, read: false },
+      data: { read: true },
+    });
+    const unread = await this.prisma.notification.count({
+      where: { userId: req.user.sub, read: false },
+    });
+    return { ok: true, unread };
   }
 }

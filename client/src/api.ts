@@ -1,6 +1,7 @@
 import { formatMoney, formatMoneyParts } from './currency/store';
 
 let authToken: string | null = null;
+let nextBiometricToken: string | null = null;
 
 export function setAuthToken(token: string | null) {
   authToken = token;
@@ -8,6 +9,10 @@ export function setAuthToken(token: string | null) {
 
 export function getAuthToken(): string | null {
   return authToken;
+}
+
+export function setNextPaymentBiometricToken(token: string | null) {
+  nextBiometricToken = token;
 }
 
 export async function restoreRememberedSession(): Promise<{
@@ -80,6 +85,11 @@ export async function apiCall<T = any>(
   };
   if (authToken) {
     headers['Authorization'] = `Bearer ${authToken}`;
+  }
+  const method = String(opts.method || 'GET').toUpperCase();
+  if (nextBiometricToken && method !== 'GET' && !path.startsWith('/auth/biometrics')) {
+    headers['X-Biometric-Token'] = nextBiometricToken;
+    nextBiometricToken = null;
   }
 
   const res = await fetch(path, {

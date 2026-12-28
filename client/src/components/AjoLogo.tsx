@@ -1,4 +1,9 @@
 import React from 'react';
+import {
+  DonutSegment,
+  buildSparklinePath,
+  splitFormattedAmount,
+} from '../utils/visualMetrics';
 
 export const AjoLogo: React.FC<{ size?: number }> = ({ size = 40 }) => (
   <span
@@ -154,5 +159,124 @@ export const ScoreGaugeArc: React.FC<{ score: number }> = ({ score }) => {
         <span>1,000</span>
       </div>
     </div>
+  );
+};
+
+export const SuperscriptAmount: React.FC<{
+  symbol?: string;
+  value: string;
+  className?: string;
+  symbolClassName?: string;
+  decimalClassName?: string;
+}> = ({
+  symbol,
+  value,
+  className = '',
+  symbolClassName = 'opacity-75 font-bold',
+  decimalClassName = 'text-[0.48em] font-semibold opacity-65 align-top ml-[1px]',
+}) => {
+  const { whole, decimals } = splitFormattedAmount(value);
+  return (
+    <span className={`num inline-flex items-baseline leading-none ${className}`}>
+      {symbol ? <span className={symbolClassName}>{symbol}</span> : null}
+      <span>{whole}</span>
+      {decimals ? <span className={decimalClassName}>{decimals}</span> : null}
+    </span>
+  );
+};
+
+export const AllocationDonut: React.FC<{
+  segments: DonutSegment[];
+  size?: number;
+  strokeWidth?: number;
+  centerLabel?: React.ReactNode;
+}> = ({ segments, size = 112, strokeWidth = 17, centerLabel }) => {
+  const r = (size - strokeWidth) / 2 - 2;
+  const cx = size / 2;
+  const cy = size / 2;
+  const circ = 2 * Math.PI * r;
+  const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
+  const gap = 3;
+
+  let offsetAcc = 0;
+  const rendered = total > 0 ? segments.filter((s) => s.value > 0) : [];
+
+  return (
+    <div
+      className="relative inline-flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          fill="none"
+          stroke="var(--c-surface-2)"
+          strokeWidth={strokeWidth}
+        />
+        {rendered.map((seg) => {
+          const rawLen = (seg.value / total) * circ;
+          const segLen = Math.max(2, rawLen - (rendered.length > 1 ? gap : 0));
+          const dashOffset = -offsetAcc;
+          offsetAcc += rawLen;
+          return (
+            <circle
+              key={seg.label}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth={strokeWidth}
+              strokeDasharray={`${segLen} ${circ}`}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${cx} ${cy})`}
+            />
+          );
+        })}
+      </svg>
+      {centerLabel && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
+          {centerLabel}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const CircleSparkline: React.FC<{
+  values: number[];
+  idSuffix?: string;
+}> = ({ values, idSuffix = 'main' }) => {
+  const { linePath, areaPath, endX, endY } = buildSparklinePath(values, 160, 58, 7);
+  const gradLine = `ajoSparkLine-${idSuffix}`;
+  const gradFill = `ajoSparkFill-${idSuffix}`;
+
+  return (
+    <svg viewBox="0 0 160 58" className="w-full h-[58px] block" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradLine} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#1f7a4c" />
+          <stop offset="55%" stopColor="#3EB37A" />
+          <stop offset="100%" stopColor="#c0b0ff" />
+        </linearGradient>
+        <linearGradient id={gradFill} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#3EB37A" stopOpacity="0.28" />
+          <stop offset="55%" stopColor="#796EE6" stopOpacity="0.1" />
+          <stop offset="100%" stopColor="#0f1913" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#${gradFill})`} />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={`url(#${gradLine})`}
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={endX} cy={endY} r="3.5" fill="#c0b0ff" />
+    </svg>
   );
 };

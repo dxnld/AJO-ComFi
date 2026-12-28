@@ -5,21 +5,69 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from './prisma.service';
 import { precheckTransactionPinInput } from './auth/pin-policy';
+import { BiometricService } from './auth/biometric.service';
 
 @Injectable()
 export class PinGuard implements CanActivate {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private biometrics?: BiometricService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
     const userId = req.user?.sub;
     if (!userId) {
       throw new UnauthorizedException('Authentication required');
+    }
+
+    const headerBio =
+      typeof req.headers?.['x-biometric-token'] === 'string'
+        ? req.headers['x-biometric-token'].trim()
+        : '';
+    const bodyBio =
+      typeof req.body?.biometricToken === 'string'
+        ? req.body.biometricToken.trim()
+        : '';
+    const biometricToken = headerBio || bodyBio;
+
+    if (biometricToken) {
+      if (req.headers && 'x-biometric-token' in req.headers) {
+        delete req.headers['x-biometric-token'];
+      }
+      if (req.body && 'biometricToken' in req.body) {
+        delete req.body.biometricToken;
+      }
+      if (req.body && 'pin' in req.body) {
+        delete req.body.pin;
+      }
+
+      if (!this.biometrics) {
+        throw new UnauthorizedException('Biometric verification is unavailable.');
+      }
+
+      const userExists = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { id: true },
+      });
+      if (!userExists) {
+        throw new UnauthorizedException('User not found');
+      }
+
+      const valid = this.biometrics.consumePaymentToken(biometricToken, userId);
+      if (!valid) {
+        throw new UnauthorizedException(
+          'Biometric verification expired or invalid. Verify again or enter your 4-digit PIN.',
+        );
+      }
+
+      return true;
     }
 
     const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';

@@ -2,12 +2,12 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from './prisma.service';
 
 export const SCORE_EVENTS: Record<string, number> = {
-  ON_TIME_CONTRIBUTION: 10,
-  EARLY_CONTRIBUTION: 15,
-  LOAN_REPAID_ON_TIME: 20,
-  LOAN_REPAID_EARLY: 30,
-  CYCLE_COMPLETED: 50,
-  CHALLENGE_COMPLETED: 20,
+  CYCLE_COMPLETED: 15,
+  EARLY_CONTRIBUTION: 10,
+  LOAN_REPAID_EARLY: 8,
+  CHALLENGE_COMPLETED: 6,
+  LOAN_REPAID_ON_TIME: 5,
+  ON_TIME_CONTRIBUTION: 3,
   LATE_WITHIN_GRACE: -10,
   LATE_AFTER_GRACE: -25,
   MISSED_CONTRIBUTION: -50,

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Eye,
@@ -8,12 +9,16 @@ import {
   LogIn,
   Mail,
   Moon,
+  Phone,
   Shield,
   Sun,
+  User as UserIcon,
 } from 'lucide-react';
 import { apiCall, setAuthToken } from '../api';
 import { User } from '../types';
 import { AjoLogo } from './AjoLogo';
+import { OnboardingView } from './OnboardingView';
+import { hasSeenOnboarding, markOnboardingSeen } from '../utils/onboardingState';
 
 interface Props {
   dark: boolean;
@@ -30,9 +35,12 @@ export const AuthView: React.FC<Props> = ({
   onNotify,
   onOpenLegal,
 }) => {
-  const [view, setView] = useState<'login' | 'join1' | 'join2' | 'join3' | 'reset'>('login');
+  const [view, setView] = useState<
+    'onboarding' | 'login' | 'join1' | 'join2' | 'join3' | 'reset'
+  >(() => (hasSeenOnboarding() ? 'login' : 'onboarding'));
   const [loginId, setLoginId] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -44,8 +52,15 @@ export const AuthView: React.FC<Props> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [showPin, setShowPin] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [availability, setAvailability] = useState<{
+    emailTaken: boolean;
+    phoneTaken: boolean;
+    usernameTaken: boolean;
+  }>({ emailTaken: false, phoneTaken: false, usernameTaken: false });
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
 
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const checkSeqRef = useRef(0);
 
   useEffect(() => {
     if (resendSec <= 0) return;
@@ -56,14 +71,113 @@ export const AuthView: React.FC<Props> = ({
   }, [resendSec]);
 
   const normalizedEmail = () => email.trim().toLowerCase();
+  const normalizedUsername = () => username.trim().replace(/^@+/, '').toLowerCase();
+  const normalizedPhone = (raw = phone): string => {
+    const compact = raw.trim().replace(/[\s\-().]+/g, '');
+    if (!/^\+?[0-9]{10,15}$/.test(compact)) return '';
+    if (compact.startsWith('+')) return compact;
+    if (compact.startsWith('0') && compact.length === 11) {
+      return `+234${compact.slice(1)}`;
+    }
+    return `+${compact}`;
+  };
   const isValidEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
+  const fetchAvailability = async (payload: {
+    email?: string;
+    phone?: string;
+    username?: string;
+  }) => {
+    const cleanEmail = payload.email && isValidEmail(payload.email) ? payload.email : undefined;
+    const cleanPhone = payload.phone ? normalizedPhone(payload.phone) || undefined : undefined;
+    const cleanUsername =
+      payload.username && payload.username.length >= 2 ? payload.username : undefined;
+
+    if (!cleanEmail && !cleanPhone && !cleanUsername) {
+      return { emailTaken: false, phoneTaken: false, usernameTaken: false };
+    }
+
+    const res = await apiCall<{
+      emailTaken: boolean;
+      phoneTaken: boolean;
+      usernameTaken: boolean;
+    }>('/auth/check-availability', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: cleanEmail,
+        phone: cleanPhone,
+        username: cleanUsername,
+      }),
+    });
+
+    return {
+      emailTaken: Boolean(cleanEmail && res.emailTaken),
+      phoneTaken: Boolean(cleanPhone && res.phoneTaken),
+      usernameTaken: Boolean(cleanUsername && res.usernameTaken),
+    };
+  };
+
+  useEffect(() => {
+    if (view !== 'join1' && view !== 'join3') return;
+
+    const cleanEmail = view === 'join1' ? normalizedEmail() : '';
+    const cleanPhone = view === 'join1' ? normalizedPhone(phone) : '';
+    const cleanUsername = normalizedUsername();
+
+    const shouldCheckEmail = view === 'join1' && isValidEmail(cleanEmail);
+    const shouldCheckPhone = view === 'join1' && Boolean(cleanPhone);
+    const shouldCheckUsername = cleanUsername.length >= 2;
+
+    if (!shouldCheckEmail && !shouldCheckPhone && !shouldCheckUsername) {
+      checkSeqRef.current += 1;
+      setCheckingAvailability(false);
+      setAvailability({ emailTaken: false, phoneTaken: false, usernameTaken: false });
+      return;
+    }
+
+    const seq = ++checkSeqRef.current;
+    const timer = setTimeout(async () => {
+      setCheckingAvailability(true);
+      try {
+        const result = await fetchAvailability({
+          email: shouldCheckEmail ? cleanEmail : undefined,
+          phone: shouldCheckPhone ? cleanPhone : undefined,
+          username: shouldCheckUsername ? cleanUsername : undefined,
+        });
+        if (checkSeqRef.current === seq) {
+          setAvailability((prev) => ({
+            emailTaken: shouldCheckEmail ? result.emailTaken : false,
+            phoneTaken: shouldCheckPhone ? result.phoneTaken : false,
+            usernameTaken: shouldCheckUsername ? result.usernameTaken : view === 'join1' ? false : prev.usernameTaken,
+          }));
+        }
+      } catch {
+        // Keep form usable if rate-limited or offline; final check runs on submit.
+      } finally {
+        if (checkSeqRef.current === seq) {
+          setCheckingAvailability(false);
+        }
+      }
+    }, 320);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, email, phone, username]);
+
   const resetAuth = (nextView: typeof view) => {
+    checkSeqRef.current += 1;
     setOtpDigits(['', '', '', '', '', '']);
     setDevOtpHint(null);
     setOtpSent(false);
     setOtpVerified(false);
     setPin('');
+    setCheckingAvailability(false);
+    setAvailability({ emailTaken: false, phoneTaken: false, usernameTaken: false });
+    if (nextView === 'login' || nextView === 'reset' || nextView === 'onboarding') {
+      setPhone('');
+      setUsername('');
+      setDisplayName('');
+    }
     setView(nextView);
   };
 
@@ -73,8 +187,37 @@ export const AuthView: React.FC<Props> = ({
       return onNotify('Enter a valid email address', true);
     }
 
+    const cleanPhone = normalizedPhone(phone);
+    if (nextStep === 'join2' && phone.trim() && !cleanPhone) {
+      return onNotify('Enter a valid phone number (10-15 digits)', true);
+    }
+
+    const cleanUsername = normalizedUsername();
+    if (nextStep === 'join2' && username.trim() && cleanUsername.length < 2) {
+      return onNotify('Username must be at least 2 characters', true);
+    }
+
     setBusy(true);
     try {
+      // Only gate new signups (join1 -> join2); Reset PIN relies on sending OTPs to existing emails.
+      if (nextStep === 'join2') {
+        const result = await fetchAvailability({
+          email: cleanEmail,
+          phone: cleanPhone || undefined,
+          username: cleanUsername || undefined,
+        });
+        setAvailability(result);
+        if (result.emailTaken || result.phoneTaken || result.usernameTaken) {
+          const takenFields = [
+            result.emailTaken ? 'email' : '',
+            result.phoneTaken ? 'phone number' : '',
+            result.usernameTaken ? 'username' : '',
+          ].filter(Boolean);
+          onNotify(`Already registered: ${takenFields.join(', ')}. Log in instead.`, true);
+          return;
+        }
+      }
+
       const res = await apiCall<{
         sent: boolean;
         channel: 'email' | 'whatsapp' | 'phone';
@@ -185,16 +328,40 @@ export const AuthView: React.FC<Props> = ({
     if (!/^\d{6}$/.test(pin)) {
       return onNotify('PIN must be exactly 6 digits', true);
     }
+    const cleanUsername = normalizedUsername();
+    if (cleanUsername.length < 2) {
+      return onNotify('Username must be at least 2 characters', true);
+    }
+    const cleanPhone = normalizedPhone(phone);
+    if (phone.trim() && !cleanPhone) {
+      return onNotify('Enter a valid phone number (10-15 digits)', true);
+    }
     setBusy(true);
     try {
+      const check = await fetchAvailability({
+        email: normalizedEmail(),
+        phone: cleanPhone || undefined,
+        username: cleanUsername,
+      });
+      setAvailability(check);
+      if (check.usernameTaken) {
+        onNotify('Username is already registered. Choose another one.', true);
+        return;
+      }
+      if (check.emailTaken || check.phoneTaken) {
+        onNotify('Email or phone number is already registered. Log in instead.', true);
+        return;
+      }
+
       const res = await apiCall<{ accessToken: string; user: User }>(
         '/auth/register',
         {
           method: 'POST',
           body: JSON.stringify({
             email: normalizedEmail(),
-            username: username.trim(),
+            username: cleanUsername,
             displayName: displayName.trim(),
+            phone: cleanPhone || undefined,
             pin,
           }),
         },
@@ -237,6 +404,27 @@ export const AuthView: React.FC<Props> = ({
   };
 
   const stepNum = view === 'join1' ? 1 : view === 'join2' ? 2 : view === 'join3' ? 3 : 0;
+
+  useEffect(() => {
+    if (view === 'onboarding') {
+      markOnboardingSeen();
+    }
+  }, [view]);
+
+  if (view === 'onboarding') {
+    return (
+      <OnboardingView
+        onStartSignUp={() => {
+          markOnboardingSeen();
+          resetAuth('join1');
+        }}
+        onLogin={() => {
+          markOnboardingSeen();
+          resetAuth('login');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col justify-between px-4 py-5">
@@ -425,13 +613,13 @@ export const AuthView: React.FC<Props> = ({
         )}
 
         {view === 'join1' && (
-          <div className="space-y-5">
+          <div className="space-y-4">
             <div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight">
                 Create your account
               </h1>
               <p className="text-sm text-[var(--c-muted)] mt-1.5 leading-relaxed">
-                Enter your email to get an OTP.
+                Enter your details to get a verification code.
               </p>
             </div>
 
@@ -444,22 +632,153 @@ export const AuthView: React.FC<Props> = ({
                 <input
                   type="email"
                   required
+                  data-testid="join-email-input"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (availability.emailTaken) {
+                      setAvailability((prev) => ({ ...prev, emailTaken: false }));
+                    }
+                  }}
                   placeholder="you@example.com"
-                  className="w-full min-h-[48px] rounded-xl surface-card pl-10 pr-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
+                  aria-invalid={availability.emailTaken}
+                  className={`w-full min-h-[48px] rounded-xl surface-card pl-10 pr-3.5 text-sm outline-none focus:ring-2 ${
+                    availability.emailTaken
+                      ? 'border border-rose-500/70 focus:ring-rose-500/40'
+                      : 'focus:ring-[var(--c-accent)]'
+                  }`}
                 />
               </div>
+              {availability.emailTaken && (
+                <p
+                  data-testid="join-email-taken-msg"
+                  className="mt-1.5 text-xs font-medium text-rose-500 flex items-center justify-between gap-2"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Email is already registered
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => resetAuth('login')}
+                    className="font-semibold text-[var(--c-lilac)] hover:underline shrink-0"
+                  >
+                    Log in instead
+                  </button>
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--c-muted)] mb-1.5">
+                Username <span className="opacity-70">(optional)</span>
+              </label>
+              <div className="relative">
+                <UserIcon className="w-4 h-4 text-[var(--c-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  data-testid="join-username-input"
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (availability.usernameTaken) {
+                      setAvailability((prev) => ({ ...prev, usernameTaken: false }));
+                    }
+                  }}
+                  placeholder="e.g. amina_k"
+                  aria-invalid={availability.usernameTaken}
+                  className={`w-full min-h-[48px] rounded-xl surface-card pl-10 pr-3.5 text-sm outline-none focus:ring-2 ${
+                    availability.usernameTaken
+                      ? 'border border-rose-500/70 focus:ring-rose-500/40'
+                      : 'focus:ring-[var(--c-accent)]'
+                  }`}
+                />
+              </div>
+              {availability.usernameTaken && (
+                <p
+                  data-testid="join-username-taken-msg"
+                  className="mt-1.5 text-xs font-medium text-rose-500 flex items-center justify-between gap-2"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Username is already registered
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => resetAuth('login')}
+                    className="font-semibold text-[var(--c-lilac)] hover:underline shrink-0"
+                  >
+                    Log in instead
+                  </button>
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--c-muted)] mb-1.5">
+                Phone number <span className="opacity-70">(optional)</span>
+              </label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-[var(--c-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  data-testid="join-phone-input"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (availability.phoneTaken) {
+                      setAvailability((prev) => ({ ...prev, phoneTaken: false }));
+                    }
+                  }}
+                  placeholder="+2348012345678"
+                  aria-invalid={availability.phoneTaken}
+                  className={`w-full min-h-[48px] rounded-xl surface-card pl-10 pr-3.5 text-sm num outline-none focus:ring-2 ${
+                    availability.phoneTaken
+                      ? 'border border-rose-500/70 focus:ring-rose-500/40'
+                      : 'focus:ring-[var(--c-accent)]'
+                  }`}
+                />
+              </div>
+              {availability.phoneTaken && (
+                <p
+                  data-testid="join-phone-taken-msg"
+                  className="mt-1.5 text-xs font-medium text-rose-500 flex items-center justify-between gap-2"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Phone number is already registered
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => resetAuth('login')}
+                    className="font-semibold text-[var(--c-lilac)] hover:underline shrink-0"
+                  >
+                    Log in instead
+                  </button>
+                </p>
+              )}
             </div>
 
             <button
               type="button"
-              disabled={busy}
+              data-testid="join-send-otp-btn"
+              disabled={
+                busy ||
+                checkingAvailability ||
+                availability.emailTaken ||
+                availability.phoneTaken ||
+                availability.usernameTaken
+              }
               onClick={() => handleSendOtp('join2')}
               className="btn-primary w-full min-h-[48px] rounded-xl text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Mail className="w-4 h-4" />
-              {busy ? 'Sending...' : 'Send code to email'}
+              {busy
+                ? 'Sending...'
+                : checkingAvailability
+                  ? 'Checking...'
+                  : 'Send code to email'}
             </button>
           </div>
         )}
@@ -574,10 +893,26 @@ export const AuthView: React.FC<Props> = ({
                 required
                 minLength={2}
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (availability.usernameTaken) {
+                    setAvailability((prev) => ({ ...prev, usernameTaken: false }));
+                  }
+                }}
                 placeholder="e.g. amina_k"
-                className="w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm outline-none focus:ring-2 focus:ring-[var(--c-accent)]"
+                aria-invalid={availability.usernameTaken}
+                className={`w-full min-h-[48px] rounded-xl surface-card px-3.5 text-sm outline-none focus:ring-2 ${
+                  availability.usernameTaken
+                    ? 'border border-rose-500/70 focus:ring-rose-500/40'
+                    : 'focus:ring-[var(--c-accent)]'
+                }`}
               />
+              {availability.usernameTaken && (
+                <p className="mt-1.5 text-xs font-medium text-rose-500 inline-flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  Username is already registered
+                </p>
+              )}
             </div>
 
             <div>
@@ -608,7 +943,7 @@ export const AuthView: React.FC<Props> = ({
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || checkingAvailability || availability.usernameTaken}
               className="btn-primary w-full min-h-[48px] rounded-xl text-sm font-semibold disabled:opacity-50"
             >
               {busy ? 'Creating...' : 'Create account'}

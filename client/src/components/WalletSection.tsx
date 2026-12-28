@@ -27,6 +27,17 @@ import { formatRawNgn } from '../currency/store';
 import { SpiderEmptyState } from './SpiderEmptyState';
 import { AjoSelect } from './AjoSelect';
 import {
+  AllocationDonut,
+  SuperscriptAmount,
+} from './AjoLogo';
+import { buildWalletAllocation } from '../utils/visualMetrics';
+import {
+  isCryptoWithdrawTx,
+  isUsdcDepositTx,
+  txFullLabel,
+  txShortLabel,
+} from '../utils/txDisplay';
+import {
   BankAccount,
   CeloStatus,
   CommunitySummary,
@@ -49,59 +60,6 @@ import {
   formatUsdc,
 } from './CeloPage';
 
-function isUsdcDepositTx(t: Transaction): boolean {
-  return (
-    t.type === 'DEPOSIT' &&
-    (t.metadata?.rail === 'CELO_USDC' ||
-      t.metadata?.rail === 'EVM_USDC' ||
-      t.metadata?.rail === 'CELO_USDT' ||
-      t.metadata?.rail === 'CELO_CUSD')
-  );
-}
-
-function isCryptoWithdrawTx(t: Transaction): boolean {
-  return t.type === 'WITHDRAWAL' && t.metadata?.rail === 'CRYPTO_WITHDRAW';
-}
-
-function txTitle(t: Transaction): string {
-  const m = t.metadata || {};
-  if (t.type === 'PAYOUT') {
-    return m.communityName ? `Payout from ${m.communityName}` : 'Circle payout';
-  }
-  if (t.type === 'CONTRIBUTION') {
-    return m.communityName ? `Paid into ${m.communityName}` : 'Circle contribution';
-  }
-  if (t.type === 'TRANSFER_OUT') {
-    return m.toUsername ? `Sent to @${m.toUsername}` : 'Transfer sent';
-  }
-  if (t.type === 'TRANSFER_IN') {
-    return m.fromUsername ? `From @${m.fromUsername}` : 'Transfer received';
-  }
-  if (t.type === 'USDC_CONVERSION') {
-    return m.rail === 'NGN_TO_USDC'
-      ? 'Converted Naira to USDC'
-      : 'Converted USDC to Naira';
-  }
-  if (t.type === 'DEPOSIT') {
-    if (isUsdcDepositTx(t)) {
-      const sym = m.asset || 'USDC';
-      const net = m.shortNetwork || m.network || 'Celo';
-      return `${sym} received (${net})`;
-    }
-    return m.rail === 'CELO_CNGN' ? 'cNGN deposit (Celo)' : 'Added money';
-  }
-  if (t.type === 'WITHDRAWAL') {
-    if (m.rail === 'CRYPTO_WITHDRAW') {
-      const sym = m.asset || 'USDC';
-      const net = m.shortNetwork || m.network || 'Crypto';
-      return `${sym} withdrawal (${net})`;
-    }
-    if (m.rail === 'CELO_CNGN') return 'cNGN withdrawal (Celo)';
-    return m.bankName ? `Withdrawal to ${m.bankName}` : 'Bank withdrawal';
-  }
-  return t.type.replace(/_/g, ' ');
-}
-
 function receiptFromTx(t: Transaction): ReceiptData {
   const usdcDep = isUsdcDepositTx(t);
   const cryptoWd = isCryptoWithdrawTx(t);
@@ -109,7 +67,7 @@ function receiptFromTx(t: Transaction): ReceiptData {
   const sym = t.metadata?.asset || 'USDC';
   const net = t.metadata?.network || 'Celo Mainnet';
   return {
-    title: txTitle(t),
+    title: txFullLabel(t),
     amount: cryptoTx ? 0 : Number(t.amount || 0),
     amountDisplay: cryptoTx ? formatCrypto(t.amount, sym) : undefined,
     reference: t.reference,
@@ -235,13 +193,22 @@ export const WalletSection: React.FC<{
       c.status !== 'ARCHIVED',
   );
 
+  const allocationSegments = buildWalletAllocation({
+    availableNgn: Number(wallet.available || 0),
+    usdcValueNgn: indicativeNgn,
+    escrowNgn: Number(wallet.escrow || 0),
+    pendingNgn: Number(wallet.pending || 0),
+  });
+  const totalWalletNgn = allocationSegments.reduce((sum, s) => sum + s.value, 0);
+  const totalParts = formatParts(totalWalletNgn);
+
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-4">
       <h1 className="font-display text-2xl font-extrabold tracking-tight">
         Wallet
       </h1>
 
-      <div className="wallet-hero rounded-3xl p-5 sm:p-6 space-y-5">
+      <div className="ajo-hero-matte rounded-[26px] p-5 sm:p-6 space-y-5">
         <div className="grid grid-cols-2 gap-4 items-start">
           <div className="min-w-0">
             <div className="min-h-[28px] flex items-center">
@@ -395,18 +362,26 @@ export const WalletSection: React.FC<{
                   className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-[var(--c-surface-2)] first:rounded-t-2xl last:rounded-b-2xl"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center shrink-0">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                        pending
+                          ? 'surface-muted text-[var(--c-muted)]'
+                          : incoming
+                            ? 'ajo-icon-emerald'
+                            : 'ajo-icon-lilac'
+                      }`}
+                    >
                       {pending ? (
-                        <Clock className="w-4 h-4 text-[var(--c-muted)]" />
+                        <Clock className="w-4 h-4" />
                       ) : incoming ? (
-                        <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+                        <ArrowDownLeft className="w-4 h-4" />
                       ) : (
-                        <ArrowUpRight className="w-4 h-4 text-[var(--c-muted)]" />
+                        <ArrowUpRight className="w-4 h-4" />
                       )}
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold truncate">
-                        {txTitle(t)}
+                        {txShortLabel(t)}
                       </div>
                       <div className="text-xs text-[var(--c-muted)]">
                         {shortDate(t.createdAt)}
@@ -414,25 +389,69 @@ export const WalletSection: React.FC<{
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="num text-sm font-bold">
+                    <div
+                      className={`num text-sm font-bold ${
+                        pending
+                          ? 'text-[var(--c-muted)]'
+                          : incoming
+                            ? 'text-[#3EB37A]'
+                            : 'text-[var(--c-lilac)]'
+                      }`}
+                    >
                       {incoming ? '+' : '-'}
                       {cryptoTx ? formatCrypto(t.amount, sym) : naira(t.amount)}
                     </div>
-                    <div
-                      className={`text-[11px] font-medium ${
-                        pending ? 'text-[var(--c-lilac)]' : 'text-[var(--c-muted)]'
-                      }`}
-                    >
-                      {t.status === 'SUCCESS' || t.status === 'COMPLETED'
-                        ? 'Successful'
-                        : t.status}
-                    </div>
+                    {t.status !== 'SUCCESS' && t.status !== 'COMPLETED' && (
+                      <div
+                        className={`text-[11px] font-medium ${
+                          pending ? 'text-[var(--c-lilac)]' : 'text-[var(--c-muted)]'
+                        }`}
+                      >
+                        {t.status}
+                      </div>
+                    )}
                   </div>
                 </button>
               );
             })}
           </div>
         )}
+      </section>
+
+      <section className="surface-card rounded-[24px] p-4 sm:p-5 flex flex-col sm:flex-row items-center gap-5">
+        <AllocationDonut
+          segments={allocationSegments}
+          size={118}
+          strokeWidth={17}
+          centerLabel={
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--c-muted)]">
+              Vault
+            </span>
+          }
+        />
+        <div className="flex-1 min-w-0 w-full space-y-2.5 text-center sm:text-left">
+          <div>
+            <div className="text-xs text-[var(--c-muted)]">
+              Total Allocation
+            </div>
+            <SuperscriptAmount
+              symbol={hidden ? currency.symbol : totalParts.symbol}
+              value={hidden ? '••••••' : totalParts.value}
+              className="text-2xl font-extrabold text-[var(--c-text)] mt-1"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+            {allocationSegments.map((seg) => (
+              <div key={seg.label} className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span className="text-[var(--c-muted)] truncate">{seg.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section className="space-y-2.5">
@@ -1566,28 +1585,37 @@ export const TransactionsPage: React.FC<{
                   className="w-full text-left flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center shrink-0">
+                    <div
+                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                        isContribOrPayout && t.type === 'CONTRIBUTION'
+                          ? 'ajo-icon-lilac'
+                          : incoming
+                            ? 'ajo-icon-emerald'
+                            : 'ajo-icon-lilac'
+                      }`}
+                    >
                       {isContribOrPayout && t.type === 'CONTRIBUTION' ? (
-                        <Target className="w-4 h-4 text-[var(--c-lilac)]" />
+                        <Target className="w-4 h-4" />
                       ) : incoming ? (
-                        <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+                        <ArrowDownLeft className="w-4 h-4" />
                       ) : (
-                        <ArrowUpRight className="w-4 h-4 text-[var(--c-muted)]" />
+                        <ArrowUpRight className="w-4 h-4" />
                       )}
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold truncate">
-                        {txTitle(t)}
+                        {txShortLabel(t)}
                       </div>
                       <div className="text-xs text-[var(--c-muted)]">
-                        {shortDate(t.createdAt)} ·{' '}
-                        {t.status === 'SUCCESS' || t.status === 'COMPLETED'
-                          ? 'Successful'
-                          : t.status}
+                        {shortDate(t.createdAt)}
                       </div>
                     </div>
                   </div>
-                  <div className="num text-sm font-bold shrink-0">
+                  <div
+                    className={`num text-sm font-bold shrink-0 ${
+                      incoming ? 'text-[#3EB37A]' : 'text-[var(--c-lilac)]'
+                    }`}
+                  >
                     {incoming ? '+' : '-'}
                     {cryptoTx ? formatCrypto(t.amount, sym) : naira(t.amount)}
                   </div>

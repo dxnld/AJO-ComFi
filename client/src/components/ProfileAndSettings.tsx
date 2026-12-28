@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ExternalLink,
   FileText,
+  Fingerprint,
   Headset,
   Loader2,
   Lock,
@@ -56,10 +57,21 @@ export const AjoScoreView: React.FC<{
         <h1 className="font-display text-lg font-bold">Ajo Score</h1>
       </div>
 
-      <div className="surface-card rounded-2xl p-5 sm:p-6 text-center space-y-3">
+      <div className="surface-card rounded-[26px] p-5 sm:p-6 text-center space-y-3 relative overflow-hidden">
+        <div className="flex items-center justify-center gap-2.5 text-left pb-1">
+          <span className="ajo-accent-bar w-[3.5px] h-8 rounded-full" />
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--c-muted)]">
+              Trust Index
+            </div>
+            <div className="text-xs text-[var(--c-text)] font-medium">
+              Live circle &amp; repayment score
+            </div>
+          </div>
+        </div>
         <ScoreGaugeArc score={user.ajoScore} />
         {monthDelta !== 0 && (
-          <div className="text-xs font-semibold text-emerald-400">
+          <div className="text-xs font-semibold text-[#3EB37A]">
             {monthDelta > 0
               ? `You gained ${monthDelta} points recently`
               : `${monthDelta} points recently`}
@@ -719,6 +731,17 @@ export const ProfileView: React.FC<{
               >
                 {user.hasTransactionPin ? '4 digits · Set' : 'Set 4-digit PIN'}
               </span>
+              <ChevronRight className="w-4 h-4 text-[var(--c-muted)]" />
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('biometrics')}
+            className="w-full py-3.5 flex items-center justify-between gap-4 text-left hover:opacity-80"
+          >
+            <span className="text-[var(--c-muted)]">Biometric payments</span>
+            <span className="font-medium text-right inline-flex items-center gap-1.5">
+              <span className="text-xs text-[var(--c-muted)]">Fingerprint &amp; Face ID</span>
               <ChevronRight className="w-4 h-4 text-[var(--c-muted)]" />
             </span>
           </button>
@@ -1465,6 +1488,7 @@ export const SettingsView: React.FC<{
   onOpenLegal: (kind: 'terms' | 'privacy') => void;
   onOpenSupport: () => void;
   onOpenAgents: () => void;
+  onOpenBiometrics?: () => void;
   onNotify?: (msg: string, bad?: boolean) => void;
 }> = ({
   userId,
@@ -1474,6 +1498,7 @@ export const SettingsView: React.FC<{
   onOpenLegal,
   onOpenSupport,
   onOpenAgents,
+  onOpenBiometrics,
   onNotify,
 }) => {
   const { currency, isAuto, openPicker } = useCurrency();
@@ -1604,6 +1629,31 @@ export const SettingsView: React.FC<{
           </span>
         </button>
       </section>
+
+      {onOpenBiometrics && (
+        <section className="space-y-3">
+          <h2 className="font-display text-base font-bold">Security</h2>
+          <button
+            type="button"
+            onClick={onOpenBiometrics}
+            data-testid="settings-biometrics-btn"
+            className="w-full surface-card rounded-2xl px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--c-surface-2)] transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-[#3EB37A]/15 flex items-center justify-center shrink-0">
+                <Fingerprint className="w-4 h-4 text-[#3EB37A]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold">Biometric payments</div>
+                <div className="text-xs text-[var(--c-muted)] truncate">
+                  Fingerprint &amp; Face ID verification
+                </div>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[var(--c-muted)] shrink-0" />
+          </button>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="font-display text-base font-bold">Agents</h2>
@@ -1763,10 +1813,10 @@ export const SettingsView: React.FC<{
                   : 'border-[var(--c-border)] opacity-75 hover:opacity-100'
               }`}
             >
-              <div className="rounded-xl bg-[#070d09] p-2.5 space-y-1.5 border border-white/10">
-                <div className="h-5 rounded-md bg-[#115734]" />
-                <div className="h-2.5 rounded bg-[#142119] w-4/5" />
-                <div className="h-2.5 rounded bg-[#142119] w-3/5" />
+              <div className="rounded-xl bg-[#141c17] p-2.5 space-y-1.5 border border-white/10">
+                <div className="h-5 rounded-md bg-[#14613b] shadow-[0_3px_8px_rgba(0,0,0,0.45)]" />
+                <div className="h-2.5 rounded bg-[#1e2a24] shadow-[0_3px_8px_rgba(0,0,0,0.5)] w-4/5" />
+                <div className="h-2.5 rounded bg-[#1e2a24] shadow-[0_3px_8px_rgba(0,0,0,0.5)] w-3/5" />
               </div>
               <div className="mt-2 text-xs font-semibold flex items-center justify-center gap-1">
                 <span>Dark</span>
@@ -1783,10 +1833,10 @@ export const SettingsView: React.FC<{
                   : 'border-[var(--c-border)] opacity-75 hover:opacity-100'
               }`}
             >
-              <div className="rounded-xl bg-[#f4f7dc] p-2.5 space-y-1.5 border border-black/10">
-                <div className="h-5 rounded-md bg-[#135736]" />
-                <div className="h-2.5 rounded bg-[#fbfcf2] w-4/5" />
-                <div className="h-2.5 rounded bg-[#fbfcf2] w-3/5" />
+              <div className="rounded-xl bg-gradient-to-b from-[#edf3df] to-[#e4e9e4] p-2.5 space-y-1.5 border border-black/10">
+                <div className="h-5 rounded-md bg-[#135736] shadow-sm" />
+                <div className="h-2.5 rounded bg-[#fbfdf9] shadow-[0_2px_6px_rgba(24,48,22,0.12)] w-4/5" />
+                <div className="h-2.5 rounded bg-[#fbfdf9] shadow-[0_2px_6px_rgba(24,48,22,0.12)] w-3/5" />
               </div>
               <div className="mt-2 text-xs font-semibold flex items-center justify-center gap-1">
                 <span>Light</span>
@@ -1800,8 +1850,8 @@ export const SettingsView: React.FC<{
       <PWAInstallButton variant="card" />
 
       <div className="pt-4 text-center space-y-2">
-        <div className="text-xs text-[var(--c-muted)]">
-          AJO ComFi · closed beta
+        <div className="text-xs text-[var(--c-muted)] num">
+          AJO ComFi · V1.9.8 · closed beta
         </div>
         <div className="flex items-center justify-center gap-4 text-xs text-[var(--c-muted)]">
           <button

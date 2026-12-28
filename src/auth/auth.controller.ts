@@ -16,6 +16,7 @@ import {
   IsString,
   Length,
   Matches,
+  MaxLength,
   MinLength,
 } from 'class-validator';
 import { AuthService } from '../auth.service';
@@ -27,6 +28,23 @@ import {
   parseCookieValue,
   verifySameOriginMutation,
 } from './remember-cookie';
+
+class CheckAvailabilityDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  username?: string;
+}
 
 class RegisterDto {
   @IsOptional()
@@ -141,6 +159,14 @@ class UpdateProfileDto {
 @Controller('auth')
 export class AuthController {
   constructor(private auth: AuthService) {}
+
+  @Post('check-availability')
+  checkAvailability(@Body() d: CheckAvailabilityDto, @Req() req: any) {
+    return this.auth.checkRegistrationAvailability(
+      d,
+      req?.ip || req?.socket?.remoteAddress,
+    );
+  }
 
   @Post('register')
   async register(

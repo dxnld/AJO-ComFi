@@ -12,6 +12,13 @@ import { PrismaService } from './prisma.service';
 import * as bcrypt from 'bcryptjs';
 import { isValidLoginPin, isValidTransactionPin } from './auth/pin-policy';
 import { isAgentAdminEmail } from './bee-agents/bee-agent.rules';
+import {
+  SlidingWindowRateLimiter,
+  canonicalPhoneForSubmit,
+  normalizeEmailInput,
+  normalizePhoneCandidates,
+  normalizeUsernameInput,
+} from './auth/registration-availability';
 
 export const DEMO_USER_USERNAME = 'judgedemo';
 export const DEMO_USER_EMAIL = 'judge.demo@ajocomfi.app';
@@ -20,6 +27,8 @@ export const DEMO_TX_PIN = '1357';
 
 @Injectable()
 export class AuthService implements OnModuleInit {
+  private readonly availabilityLimiter = new SlidingWindowRateLimiter(40, 60_000);
+
   constructor(
     private prisma: PrismaService,
     private jwt: JwtService,
@@ -139,6 +148,53 @@ export class AuthService implements OnModuleInit {
     };
   }
 
+  async checkRegistrationAvailability(
+    input: { email?: string; phone?: string; username?: string },
+    clientIp?: string,
+  ): Promise<{
+    emailTaken: boolean;
+    phoneTaken: boolean;
+    usernameTaken: boolean;
+  }> {
+    if (!this.availabilityLimiter.allow(clientIp || 'unknown')) {
+      throw new HttpException(
+        'Too many checks. Please wait a moment.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const email = normalizeEmailInput(input.email);
+    const username = normalizeUsernameInput(input.username);
+    const phoneCandidates = normalizePhoneCandidates(input.phone);
+
+    const [emailHit, phoneHit, usernameHit] = await Promise.all([
+      email
+        ? this.prisma.user.findFirst({
+            where: { email: { equals: email, mode: 'insensitive' } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      phoneCandidates.length > 0
+        ? this.prisma.user.findFirst({
+            where: { phone: { in: phoneCandidates } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      username
+        ? this.prisma.user.findFirst({
+            where: { username: { equals: username, mode: 'insensitive' } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      emailTaken: Boolean(emailHit),
+      phoneTaken: Boolean(phoneHit),
+      usernameTaken: Boolean(usernameHit),
+    };
+  }
+
   async register(
     email: string | undefined,
     username: string,
@@ -147,8 +203,9 @@ export class AuthService implements OnModuleInit {
     phone?: string,
   ) {
     const cleanEmail = email?.trim().toLowerCase() || undefined;
-    const cleanUsername = username.trim().toLowerCase();
-    const cleanPhone = phone?.trim() || undefined;
+    const cleanUsername = username.trim().replace(/^@+/, '').toLowerCase();
+    const phoneCandidates = normalizePhoneCandidates(phone);
+    const cleanPhone = canonicalPhoneForSubmit(phone) || phone?.trim() || undefined;
 
     if (!cleanEmail && !cleanPhone) {
       throw new BadRequestException(
@@ -175,12 +232,21 @@ export class AuthService implements OnModuleInit {
       );
     }
 
-    const orFilters: Record<string, string>[] = [{ username: cleanUsername }];
-    if (cleanEmail) orFilters.push({ email: cleanEmail });
-    if (cleanPhone) orFilters.push({ phone: cleanPhone });
+    const orFilters: any[] = [
+      { username: { equals: cleanUsername, mode: 'insensitive' } },
+    ];
+    if (cleanEmail) {
+      orFilters.push({ email: { equals: cleanEmail, mode: 'insensitive' } });
+    }
+    if (phoneCandidates.length > 0) {
+      orFilters.push({ phone: { in: phoneCandidates } });
+    } else if (cleanPhone) {
+      orFilters.push({ phone: cleanPhone });
+    }
 
     const exists = await this.prisma.user.findFirst({
       where: { OR: orFilters },
+      select: { id: true },
     });
 
     if (exists) {

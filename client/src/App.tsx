@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
   Bell,
   Check,
-  ChevronDown,
   CircleDollarSign,
+  Coins,
+  Download,
   Home,
   Moon,
   Plus,
@@ -14,6 +16,7 @@ import {
   Sun,
   Target,
   Wallet as WalletIcon,
+  X,
 } from 'lucide-react';
 import {
   apiCall,
@@ -49,6 +52,7 @@ import {
 } from './utils/callRingtone';
 import { AuthView } from './components/AuthView';
 import { LegalModal } from './components/LegalModal';
+import { markOnboardingSeen } from './utils/onboardingState';
 import {
   BankAccountPage,
   FundPage,
@@ -89,13 +93,26 @@ import {
   ReviewScreen,
 } from './components/FlowScreens';
 import { SetTransactionPinScreen } from './components/SetTransactionPinScreen';
-import { AjoLogo, SegmentedRing } from './components/AjoLogo';
+import { BiometricSecurityView } from './components/BiometricSecurityView';
+import {
+  AjoLogo,
+  AllocationDonut,
+  CircleSparkline,
+  SegmentedRing,
+  SuperscriptAmount,
+} from './components/AjoLogo';
 import { OfflineIndicator, PWAInstallButton } from './components/PWABanners';
 import { CustomerCareSection } from './components/CustomerCareSection';
 import { CurrencyPickerModal } from './components/CurrencyPickerModal';
 import { SpiderEmptyState } from './components/SpiderEmptyState';
 import { AgentsSection } from './components/AgentsSection';
 import { useCurrency } from './currency/CurrencyContext';
+import { summarizeCircleSavings } from './utils/visualMetrics';
+import {
+  txFullLabel,
+  txReceiptDetails,
+  txShortLabel,
+} from './utils/txDisplay';
 
 function greetingForHour(): string {
   const h = new Date().getHours();
@@ -104,60 +121,21 @@ function greetingForHour(): string {
   return 'Good evening';
 }
 
-function txLabel(t: Transaction): string {
-  const m = t.metadata || {};
-  if (t.type === 'PAYOUT') {
-    return m.communityName ? `Payout from ${m.communityName}` : 'Circle payout';
-  }
-  if (t.type === 'CONTRIBUTION') {
-    return m.communityName ? `Paid into ${m.communityName}` : 'Paid into circle';
-  }
-  if (t.type === 'TRANSFER_OUT') {
-    return m.toUsername ? `Sent to @${m.toUsername}` : 'Transfer sent';
-  }
-  if (t.type === 'TRANSFER_IN') {
-    return m.fromUsername ? `From @${m.fromUsername}` : 'Transfer received';
-  }
-  if (t.type === 'USDC_CONVERSION') {
-    return m.rail === 'NGN_TO_USDC'
-      ? 'Converted Naira to USDC'
-      : 'Converted USDC to Naira';
-  }
-  if (t.type === 'DEPOSIT') {
-    if (
-      m.rail === 'CELO_USDC' ||
-      m.rail === 'EVM_USDC' ||
-      m.rail === 'CELO_USDT' ||
-      m.rail === 'CELO_CUSD'
-    ) {
-      const sym = m.asset || 'USDC';
-      const net = m.shortNetwork || m.network || 'Celo';
-      return `${sym} received (${net})`;
-    }
-    return m.rail === 'CELO_CNGN' ? 'cNGN deposit (Celo)' : 'Added money';
-  }
-  if (t.type === 'WITHDRAWAL') {
-    if (m.rail === 'CRYPTO_WITHDRAW') {
-      const sym = m.asset || 'USDC';
-      const net = m.shortNetwork || m.network || 'Crypto';
-      return `${sym} withdrawal (${net})`;
-    }
-    if (m.rail === 'CELO_CNGN') return 'cNGN withdrawal (Celo)';
-    return m.bankName ? `Withdrawal to ${m.bankName}` : 'Bank withdrawal';
-  }
-  return (t.type || 'TRANSACTION').replace(/_/g, ' ');
-}
-
 export const App: React.FC = () => {
-  const { currency, formatParts, openPicker } = useCurrency();
+  const { formatParts } = useCurrency();
   const [dark, setDark] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
   const [tab, setTab] = useState<TabName>('home');
   const [history, setHistory] = useState<TabName[]>([]);
-  const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(
-    null,
-  );
+  const [toast, setToast] = useState<{
+    text: string;
+    title?: string;
+    bad?: boolean;
+    kind?: 'info' | 'alert';
+  } | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
 
   const [wallet, setWallet] = useState<WalletBalance>({
@@ -425,12 +403,87 @@ export const App: React.FC = () => {
     document.body.dataset.tab = tab;
   }, [tab]);
 
-  const notify = (text: string, bad = false) => {
-    setToast({ text, bad });
-    setTimeout(() => {
-      setToast((curr) => (curr?.text === text ? null : curr));
-    }, 4200);
-  };
+  const showBubble = useCallback(
+    (next: {
+      text: string;
+      title?: string;
+      bad?: boolean;
+      kind?: 'info' | 'alert';
+    }) => {
+      window.clearTimeout(toastTimerRef.current);
+      setToast(next);
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((curr) => (curr?.text === next.text && curr?.title === next.title ? null : curr));
+      }, next.kind === 'alert' ? 6000 : 4200);
+    },
+    [],
+  );
+
+  const notify = useCallback(
+    (text: string, bad = false) => {
+      showBubble({ text, bad, kind: 'info' });
+    },
+    [showBubble],
+  );
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) {
+      seenNotifIdsRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    const pollNotifications = async () => {
+      if (cancelled || document.visibilityState === 'hidden') return;
+      try {
+        const res = await apiCall<{ unread: number; items: NotificationItem[] }>(
+          '/notifications',
+        );
+        if (cancelled) return;
+        const items = Array.isArray(res?.items) ? res.items : [];
+        const prevSeen = seenNotifIdsRef.current;
+        if (prevSeen) {
+          const newestUnread = items.find((n) => !n.read && !prevSeen.has(n.id));
+          if (newestUnread) {
+            showBubble({
+              title: newestUnread.title,
+              text: newestUnread.body,
+              kind: 'alert',
+            });
+          }
+        }
+        seenNotifIdsRef.current = new Set(items.map((n) => n.id));
+        setNotifications(items);
+        setUnreadCount(Number(res?.unread) || 0);
+      } catch {
+        // Ignore transient network errors during background poll
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void pollNotifications();
+    }, 15_000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void pollNotifications();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [user?.id, showBubble]);
 
   const navigate = (next: TabName) => {
     if (next === tab) return;
@@ -500,6 +553,7 @@ export const App: React.FC = () => {
     setPublicCircles(pubRes);
     setBank(bankRes);
     setKyc(kycRes);
+    seenNotifIdsRef.current = new Set((notifRes.items || []).map((n) => n.id));
     setNotifications(notifRes.items);
     setUnreadCount(notifRes.unread);
     setScoreEvents(scoreRes.events);
@@ -510,6 +564,7 @@ export const App: React.FC = () => {
   };
 
   const handleAuthSuccess = async (loggedIn: User) => {
+    markOnboardingSeen();
     setTab('home');
     setHistory([]);
     setPendingReviewAfterTxPin(null);
@@ -645,14 +700,68 @@ export const App: React.FC = () => {
     <>
       {toast && (
         <div
-          role="status"
-          className={`fixed top-20 right-4 z-50 max-w-sm rounded-2xl px-4 py-3 text-xs sm:text-sm font-semibold shadow-lg border ${
+          role={toast.bad ? 'alert' : 'status'}
+          data-testid="app-notification-bubble"
+          className={`fixed top-[72px] left-4 right-4 sm:left-auto sm:right-5 sm:w-full sm:max-w-sm z-50 rounded-[20px] p-3.5 backdrop-blur-xl shadow-[0_18px_42px_rgba(0,0,0,0.38)] border flex items-start gap-3 transition-all ${
             toast.bad
-              ? 'bg-red-600 text-white border-red-500'
-              : 'bg-emerald-700 text-white border-emerald-600'
+              ? 'bg-rose-950/92 text-rose-50 border-rose-500/45'
+              : toast.kind === 'alert'
+                ? 'bg-[#17211c]/95 text-[#f3f7f4] border-[#c0b0ff]/40'
+                : 'bg-[#13261d]/95 text-emerald-50 border-[#3EB37A]/45'
           }`}
         >
-          {toast.text}
+          <div
+            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+              toast.bad
+                ? 'bg-rose-500/20 text-rose-300'
+                : toast.kind === 'alert'
+                  ? 'bg-[#c0b0ff]/20 text-[#c0b0ff]'
+                  : 'bg-[#3EB37A]/20 text-[#3EB37A]'
+            }`}
+          >
+            {toast.bad ? (
+              <AlertCircle className="w-4 h-4" />
+            ) : toast.kind === 'alert' ? (
+              <Bell className="w-4 h-4" />
+            ) : (
+              <Check className="w-4 h-4" />
+            )}
+          </div>
+          <div
+            onClick={() => {
+              if (toast.kind === 'alert' && user) {
+                window.clearTimeout(toastTimerRef.current);
+                setToast(null);
+                navigate('notifications');
+              }
+            }}
+            className={`min-w-0 flex-1 ${toast.kind === 'alert' && user ? 'cursor-pointer' : ''}`}
+          >
+            {toast.title && (
+              <div className="text-xs font-bold leading-snug mb-0.5 truncate">
+                {toast.title}
+              </div>
+            )}
+            <div className="text-xs sm:text-[13px] font-medium leading-snug opacity-95">
+              {toast.text}
+            </div>
+            {toast.kind === 'alert' && user && (
+              <div className="text-[11px] font-semibold text-[#c0b0ff] mt-1">
+                Tap to view alerts
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              window.clearTimeout(toastTimerRef.current);
+              setToast(null);
+            }}
+            aria-label="Dismiss notification"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-white/65 hover:text-white hover:bg-white/10 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -703,15 +812,15 @@ export const App: React.FC = () => {
         />
       ) : (
         <div className="min-h-screen flex flex-col pb-24 lg:pb-8">
-          <header className="sticky top-0 z-30 border-b border-[var(--c-border)] bg-[var(--c-bg)]/95 backdrop-blur-md">
+          <header className="sticky top-0 z-30 border-b border-[var(--c-border)] bg-[var(--c-bg)]/90 backdrop-blur-xl">
             <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
               <button
                 type="button"
                 onClick={() => navigate('profile')}
-                className="flex items-center gap-3 text-left min-w-0 hover:opacity-85"
+                className="flex items-center gap-3 text-left min-w-0 hover:opacity-85 transition-opacity"
                 aria-label="Open profile"
               >
-                <div className="w-10 h-10 rounded-full surface-muted flex items-center justify-center font-display text-sm font-bold shrink-0 overflow-hidden">
+                <div className="w-10 h-10 rounded-full surface-muted flex items-center justify-center font-display text-sm font-bold shrink-0 overflow-hidden ring-1 ring-emerald-500/25">
                   {avatarUrl &&
                   (avatarUrl.startsWith('https://') ||
                     avatarUrl.startsWith('http://')) &&
@@ -791,12 +900,15 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={() => navigate('notifications')}
                   className="relative w-10 h-10 rounded-full surface-card flex items-center justify-center hover:bg-[var(--c-surface-2)]"
-                  aria-label="Alerts"
+                  aria-label={unreadCount > 0 ? `Alerts, ${unreadCount} unread` : 'Alerts'}
                 >
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--c-accent)] text-white text-[10px] font-bold flex items-center justify-center num">
-                      {unreadCount}
+                    <span
+                      data-testid="header-unread-bubble"
+                      className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#3EB37A] text-white text-[10px] font-extrabold leading-none flex items-center justify-center num ring-2 ring-[var(--c-bg)] shadow-[0_2px_10px_rgba(62,179,122,0.55)]"
+                    >
+                      {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
                 </button>
@@ -817,67 +929,202 @@ export const App: React.FC = () => {
           </header>
 
           <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5">
-            {tab === 'home' && (
-              <div className="max-w-2xl mx-auto space-y-5">
-                <div className="wallet-hero rounded-3xl p-5 sm:p-6 space-y-4">
-                  <div>
-                    <p className="text-xs text-emerald-100/80">
-                      Available balance
-                    </p>
-                    {(() => {
-                      const parts = formatParts(wallet.available);
-                      return (
-                        <div className="num text-4xl font-extrabold mt-1 tracking-tight flex items-baseline flex-wrap gap-x-1">
-                          <button
-                            type="button"
-                            onClick={openPicker}
-                            aria-label={`Change currency (currently ${currency.name})`}
-                            title={`Change currency (${currency.code})`}
-                            className="inline-flex items-center gap-0.5 rounded-xl px-1.5 py-0.5 -ml-1.5 bg-white/10 hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
-                          >
-                            <span>{parts.symbol}</span>
-                            <ChevronDown className="w-4 h-4 opacity-80 shrink-0" />
-                          </button>
-                          <span>{parts.value}</span>
-                        </div>
-                      );
-                    })()}
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="text-emerald-100/80">
-                        Pending{' '}
-                        <span className="num font-semibold text-white">
-                          {naira(wallet.pending)}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => navigate('verification')}
-                        className="px-2.5 py-1 rounded-full bg-black/25 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1 hover:bg-black/35"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
-                        Tier {kyc?.tier ?? 1} verified
-                      </button>
-                    </div>
+            {tab === 'home' && (() => {
+              const savingsSummary = summarizeCircleSavings(myCircles);
+              const sparkValues = (() => {
+                const chronological = [...transactions].reverse().slice(-10);
+                let running = 0;
+                const pts: number[] = [];
+                for (const t of chronological) {
+                  const amt = Number(t.amount) || 0;
+                  const isIn =
+                    t.type === 'DEPOSIT' ||
+                    t.type === 'PAYOUT' ||
+                    t.type === 'TRANSFER_IN';
+                  running = Math.max(0, running + (isIn ? amt : -amt * 0.4));
+                  pts.push(running);
+                }
+                return pts.length >= 2 ? pts : [0, Math.max(0, savingsSummary.totalSaved)];
+              })();
+              const parts = formatParts(wallet.available);
+              const poolParts = formatParts(savingsSummary.poolTotal);
+
+              return (
+              <div className="max-w-2xl mx-auto space-y-4">
+                <div className="ajo-hero-matte rounded-[28px] p-5 sm:p-6 space-y-4 text-center relative overflow-hidden">
+                  <div className="flex items-center justify-between text-[11px] text-emerald-100/75">
+                    <span className="inline-flex items-center gap-1.5 font-semibold tracking-wide">
+                      <AjoLogo size={20} />
+                      <span>AJO ComFi</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate('verification')}
+                      className="px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.12] text-[10px] font-semibold text-white inline-flex items-center gap-1 hover:bg-white/[0.12] transition-colors"
+                    >
+                      <ShieldCheck className="w-3 h-3 text-[#3EB37A]" />
+                      Tier {kyc?.tier ?? 1}
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => navigate('fund')}
-                      className="btn-lilac min-h-[46px] rounded-xl px-4 text-sm font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Plus className="w-4 h-4" />
-                      Fund
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigate('transfer')}
-                      className="min-h-[46px] rounded-xl bg-black/25 border border-white/15 text-white px-4 text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-black/35 whitespace-nowrap"
-                    >
-                      <Send className="w-4 h-4" />
-                      Send
-                    </button>
+                  <div className="pt-1 pb-1 space-y-1.5">
+                    <p className="text-xs font-medium text-[#b5c7bc]">
+                      Available balance
+                    </p>
+                    <div className="flex justify-center">
+                      <SuperscriptAmount
+                        symbol={parts.symbol}
+                        value={parts.value}
+                        className="text-[38px] sm:text-[42px] font-extrabold tracking-tight text-white"
+                        symbolClassName="text-[0.72em] mr-1 text-emerald-200/85 font-bold"
+                        decimalClassName="text-[0.44em] font-semibold text-emerald-100/60 align-top ml-0.5 mt-1"
+                      />
+                    </div>
+                    <div className="text-xs text-[#9cb1a4] flex items-center justify-center gap-2">
+                      <span>Pending</span>
+                      <span className="num font-semibold text-[#3EB37A]">
+                        {naira(wallet.pending)}
+                      </span>
+                    </div>
                   </div>
+                </div>
+
+                {/* Split Naira / USDC matte balance strip */}
+                <div className="surface-card rounded-[22px] grid grid-cols-2 divide-x divide-[var(--c-border)]">
+                  <button
+                    type="button"
+                    onClick={() => navigate('wallet')}
+                    className="p-3.5 sm:p-4 flex items-center gap-3 text-left hover:bg-[var(--c-surface-2)]/60 rounded-l-[22px] transition-colors min-w-0"
+                  >
+                    <span className="w-9 h-9 rounded-full ajo-icon-emerald flex items-center justify-center shrink-0">
+                      <WalletIcon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--c-muted)] truncate">
+                        Wallet Balance
+                      </div>
+                      <SuperscriptAmount
+                        symbol={parts.symbol}
+                        value={parts.value}
+                        className="text-sm sm:text-base font-extrabold text-[var(--c-text)] mt-0.5"
+                      />
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('convert-usdc')}
+                    className="p-3.5 sm:p-4 flex items-center gap-3 text-left hover:bg-[var(--c-surface-2)]/60 rounded-r-[22px] transition-colors min-w-0"
+                  >
+                    <span className="w-9 h-9 rounded-full ajo-icon-lilac flex items-center justify-center shrink-0">
+                      <Coins className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[11px] text-[var(--c-muted)] truncate">
+                        USDC Balance
+                      </div>
+                      <div className="num text-sm sm:text-base font-extrabold text-[var(--c-text)] mt-0.5 truncate leading-none">
+                        {formatCrypto(wallet.usdcBalance, 'USDC').replace(' USDC', '')}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Tactile 4-action row */}
+                <div className="grid grid-cols-4 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => navigate('fund')}
+                    className="btn-primary rounded-[18px] py-3 px-2 flex flex-col items-center justify-center gap-1.5 text-[11px] font-bold"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Deposit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('transfer')}
+                    className="surface-card rounded-[18px] py-3 px-2 flex flex-col items-center justify-center gap-1.5 text-[11px] font-semibold text-[var(--c-text)] hover:bg-[var(--c-surface-2)] transition-colors"
+                  >
+                    <Send className="w-4 h-4 text-[#3EB37A]" />
+                    <span>Send</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('withdraw')}
+                    className="surface-card rounded-[18px] py-3 px-2 flex flex-col items-center justify-center gap-1.5 text-[11px] font-semibold text-[var(--c-text)] hover:bg-[var(--c-surface-2)] transition-colors"
+                  >
+                    <Download className="w-4 h-4 text-[var(--c-lilac)]" />
+                    <span>Withdraw</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('circles')}
+                    className="surface-card rounded-[18px] py-3 px-2 flex flex-col items-center justify-center gap-1.5 text-[11px] font-semibold text-[var(--c-text)] hover:bg-[var(--c-surface-2)] transition-colors"
+                  >
+                    <Target className="w-4 h-4 text-[var(--c-muted)]" />
+                    <span>Circles</span>
+                  </button>
+                </div>
+
+                {/* Two-column visual insight cards */}
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigate('circles')}
+                    className="surface-card rounded-[24px] p-4 text-left flex flex-col justify-between gap-2 hover:bg-[var(--c-surface-2)]/50 transition-colors"
+                  >
+                    <div className="text-xs font-bold text-[var(--c-text)]">
+                      Ajo Savings
+                    </div>
+                    <div className="flex justify-center py-0.5">
+                      <AllocationDonut
+                        size={96}
+                        strokeWidth={12}
+                        segments={[
+                          {
+                            label: 'Saved',
+                            value: savingsSummary.percent,
+                            color: '#3EB37A',
+                          },
+                          {
+                            label: 'Remaining',
+                            value: Math.max(0, 100 - savingsSummary.percent),
+                            color: '#1b2b22',
+                          },
+                        ]}
+                        centerLabel={
+                          <span className="num text-base font-extrabold text-[var(--c-text)]">
+                            {savingsSummary.percent}%
+                          </span>
+                        }
+                      />
+                    </div>
+                    <div className="text-[11px] text-[var(--c-muted)] truncate num">
+                      {naira(savingsSummary.totalSaved)} saved
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigate('transactions')}
+                    className="surface-card rounded-[24px] p-4 text-left flex flex-col justify-between gap-2 hover:bg-[var(--c-surface-2)]/50 transition-colors overflow-hidden"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-[var(--c-text)]">
+                        Circle Pool
+                      </span>
+                      <span className="text-[10px] font-semibold text-[#3EB37A]">
+                        {savingsSummary.activeCount} active
+                      </span>
+                    </div>
+                    <div className="-mx-1">
+                      <CircleSparkline values={sparkValues} idSuffix="home" />
+                    </div>
+                    <SuperscriptAmount
+                      symbol={poolParts.symbol}
+                      value={poolParts.value}
+                      className="text-base sm:text-lg font-extrabold text-[var(--c-text)]"
+                    />
+                  </button>
                 </div>
 
                 <section className="space-y-3">
@@ -1032,7 +1279,7 @@ export const App: React.FC = () => {
                             type="button"
                             onClick={() =>
                               openReceipt({
-                                title: txLabel(t),
+                                title: txFullLabel(t),
                                 amount: isCryptoTx ? 0 : Number(t.amount),
                                 amountDisplay: isCryptoTx
                                   ? formatCrypto(t.amount, cryptoSym)
@@ -1040,31 +1287,43 @@ export const App: React.FC = () => {
                                 reference: t.reference,
                                 status: t.status,
                                 date: shortDate(t.createdAt),
-                                fee: naira(0),
-                                details: [],
+                                fee:
+                                  t.type === 'USDC_CONVERSION' &&
+                                  t.metadata?.feeNgn
+                                    ? naira(Number(t.metadata.feeNgn))
+                                    : naira(0),
+                                details: txReceiptDetails(t),
                                 back: 'home',
                               })
                             }
                             className="w-full text-left p-4 flex items-center justify-between gap-3 hover:bg-[var(--c-surface-2)] first:rounded-t-2xl last:rounded-b-2xl"
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center shrink-0">
+                              <div
+                                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                                  incoming ? 'ajo-icon-emerald' : 'ajo-icon-lilac'
+                                }`}
+                              >
                                 {incoming ? (
-                                  <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+                                  <ArrowDownLeft className="w-4 h-4" />
                                 ) : (
-                                  <ArrowUpRight className="w-4 h-4 text-[var(--c-muted)]" />
+                                  <ArrowUpRight className="w-4 h-4" />
                                 )}
                               </div>
                               <div className="min-w-0">
                                 <div className="text-sm font-semibold truncate">
-                                  {txLabel(t)}
+                                  {txShortLabel(t)}
                                 </div>
                                 <div className="text-xs text-[var(--c-muted)]">
                                   {shortDate(t.createdAt)}
                                 </div>
                               </div>
                             </div>
-                            <span className="num text-sm font-bold shrink-0">
+                            <span
+                              className={`num text-sm font-bold shrink-0 ${
+                                incoming ? 'text-[#3EB37A]' : 'text-[var(--c-lilac)]'
+                              }`}
+                            >
                               {incoming ? '+' : '-'}
                               {isCryptoTx
                                 ? formatCrypto(t.amount, cryptoSym)
@@ -1079,7 +1338,8 @@ export const App: React.FC = () => {
 
                 <PWAInstallButton variant="card" />
               </div>
-            )}
+              );
+            })()}
 
             {tab === 'circles' && (
               <CirclesListView
@@ -1316,6 +1576,15 @@ export const App: React.FC = () => {
               />
             )}
 
+            {tab === 'biometrics' && (
+              <BiometricSecurityView
+                user={user}
+                onBack={goBack}
+                onGoSetTxPin={() => navigate('set-tx-pin')}
+                onNotify={notify}
+              />
+            )}
+
             {tab === 'settings' && (
               <SettingsView
                 userId={user.id}
@@ -1325,6 +1594,7 @@ export const App: React.FC = () => {
                 onOpenLegal={setLegal}
                 onOpenSupport={() => navigate('support')}
                 onOpenAgents={() => navigate('agents')}
+                onOpenBiometrics={() => navigate('biometrics')}
                 onNotify={notify}
               />
             )}
@@ -1422,7 +1692,7 @@ export const App: React.FC = () => {
           </main>
 
           <nav
-            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--c-border)] bg-[var(--c-bg)]/95 backdrop-blur-md grid grid-cols-4 h-16"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--c-border)] bg-[var(--c-surface)]/92 backdrop-blur-xl grid grid-cols-4 h-[68px] pb-safe"
             aria-label="Primary navigation"
           >
             {(
@@ -1452,14 +1722,14 @@ export const App: React.FC = () => {
                   key={id}
                   type="button"
                   onClick={() => navigate(id)}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium whitespace-nowrap ${
+                  className={`relative flex flex-col items-center justify-center gap-1 text-[11px] whitespace-nowrap transition-colors ${
                     active
-                      ? 'text-[var(--c-text)] font-semibold'
-                      : 'text-[var(--c-muted)]'
+                      ? 'text-[#3EB37A] font-bold'
+                      : 'text-[var(--c-muted)] font-medium hover:text-[var(--c-text)]'
                   }`}
                 >
                   {active && (
-                    <span className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-[var(--c-nav-bar)]" />
+                    <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-gradient-to-r from-[#3EB37A] to-[#c0b0ff]" />
                   )}
                   <Icon className="w-5 h-5" />
                   <span>{label}</span>

@@ -431,11 +431,11 @@ export const CeloDepositPanel: React.FC<{
                 className="p-4 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-full surface-muted flex items-center justify-center shrink-0">
-                    <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
+                  <div className="w-9 h-9 rounded-full ajo-icon-emerald flex items-center justify-center shrink-0">
+                    <ArrowDownLeft className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold">cNGN deposit</div>
+                    <div className="text-sm font-semibold">cNGN</div>
                     <div className="text-xs text-[var(--c-muted)] num">
                       {shortDate(t.createdAt)}
                     </div>

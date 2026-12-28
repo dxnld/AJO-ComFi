@@ -132,8 +132,8 @@ test('Agent score calculation reuses SCORE_EVENTS and blocks same-owner agent-to
   const crossOwner = computeAgentScoreDelta(620, 'ON_TIME_CONTRIBUTION', {
     sameOwner: false,
   });
-  assert.equal(crossOwner.delta, 10);
-  assert.equal(crossOwner.nextScore, 630);
+  assert.equal(crossOwner.delta, 3);
+  assert.equal(crossOwner.nextScore, 623);
   assert.equal(crossOwner.ignoredSameOwner, false);
 
   const sameOwner = computeAgentScoreDelta(620, 'LOAN_REPAID_ON_TIME', {

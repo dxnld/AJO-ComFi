@@ -22,6 +22,7 @@ export type TabName =
   | 'change-pin'
   | 'set-tx-pin'
   | 'change-tx-pin'
+  | 'biometrics'
   | 'settings'
   | 'notifications'
   | 'agents'
