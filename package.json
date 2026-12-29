@@ -1,6 +1,6 @@
 {
   "name": "ajo-comfi-backend",
-  "version": "1.9.8",
+  "version": "1.0.0-beta.1",
   "private": true,
   "homepage": "https://ajo-comfi-vibe-coded.onrender.com",
   "scripts": {

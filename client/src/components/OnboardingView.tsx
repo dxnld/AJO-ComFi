@@ -423,7 +423,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({
                 AJO <span className="text-[#3EB37A]">ComFi</span>
               </div>
               <div className="text-[10px] text-[#8ea396] tracking-wide">
-                Trust · Discipline · Transparency · <span className="num text-[#c0b0ff]/80">V1.9.8</span>
+                Trust · Discipline · Transparency · <span className="num text-[#c0b0ff]/80">V1.0-beta</span>
               </div>
             </div>
           </div>

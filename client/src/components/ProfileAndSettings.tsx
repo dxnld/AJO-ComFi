@@ -33,6 +33,7 @@ import {
   User,
 } from '../types';
 import { ScoreGaugeArc } from './AjoLogo';
+import { AJO_SCORE_RATINGS, getAjoScoreRating } from '../utils/scoreRating';
 import { PWAInstallButton } from './PWABanners';
 import { SpiderEmptyState } from './SpiderEmptyState';
 
@@ -42,9 +43,11 @@ export const AjoScoreView: React.FC<{
   onBack: () => void;
 }> = ({ user, scoreEvents, onBack }) => {
   const monthDelta = scoreEvents.reduce((sum, e) => sum + e.delta, 0);
+  const loanUnlocked = user.ajoScore >= 600;
+  const loanProgress = Math.min(100, Math.round((user.ajoScore / 600) * 100));
 
   return (
-    <div className="max-w-lg mx-auto space-y-5">
+    <div className="max-w-lg mx-auto space-y-5 pb-6">
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -77,6 +80,33 @@ export const AjoScoreView: React.FC<{
               : `${monthDelta} points recently`}
           </div>
         )}
+      </div>
+
+      {/* 600+ Loan Eligibility */}
+      <div className="surface-card rounded-2xl p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-sm font-bold">P2P Loan Eligibility (600+)</div>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+              loanUnlocked
+                ? 'bg-[#3EB37A]/15 text-[#1f7a4c] dark:text-[#7ee2b0]'
+                : 'bg-[#c0b0ff]/20 text-[#5a43a8] dark:text-[#d8ceff]'
+            }`}
+          >
+            {loanUnlocked ? 'Unlocked' : `${Math.max(0, 600 - user.ajoScore)} pts away`}
+          </span>
+        </div>
+        <div className="h-2 rounded-full surface-muted overflow-hidden">
+          <div
+            className="h-full rounded-full bg-[#3EB37A] transition-all"
+            style={{ width: `${loanProgress}%` }}
+          />
+        </div>
+        <p className="text-xs text-[var(--c-muted)] leading-snug">
+          {loanUnlocked
+            ? 'Your score qualifies for peer-to-peer lending inside AJO ComFi.'
+            : 'Complete savings cycles and pay on time to reach 600 and unlock P2P loan requests.'}
+        </p>
       </div>
 
       <section className="space-y-2.5">
@@ -123,16 +153,22 @@ export const AjoScoreView: React.FC<{
         </h2>
         <div className="surface-card rounded-2xl px-4 divide-y divide-[var(--c-border)] text-sm">
           {[
-            ['Completing a cycle', '+50', true],
-            ['Paying early', '+15', true],
-            ['Paying on time', '+10', true],
-            ['Paying late, inside the grace period', '-10', false],
-            ['Paying after the grace period', '-25', false],
+            ['Completing a cycle', '+15', true],
+            ['Early contribution', '+10', true],
+            ['Early loan repayment', '+8', true],
+            ['Completing a challenge', '+6', true],
+            ['On-time loan repayment', '+5', true],
+            ['On-time contribution', '+3', true],
+            ['Late within grace period', '-10', false],
+            ['Late after grace period', '-25', false],
+            ['Loan overdue (7+ days)', '-40', false],
             ['Missing a contribution', '-50', false],
+            ['Cycle disruption', '-75', false],
+            ['Loan default', '-100', false],
           ].map(([rule, delta, pos]) => (
             <div
               key={String(rule)}
-              className="py-3.5 flex items-center justify-between gap-4"
+              className="py-3 flex items-center justify-between gap-4"
             >
               <span>{rule}</span>
               <span
@@ -144,6 +180,46 @@ export const AjoScoreView: React.FC<{
               </span>
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="space-y-2.5">
+        <h2 className="font-display text-base font-bold">
+          Ajo Score rating scale
+        </h2>
+        <div className="surface-card rounded-2xl divide-y divide-[var(--c-border)]">
+          {AJO_SCORE_RATINGS.map((band) => {
+            const current = getAjoScoreRating(user.ajoScore).id === band.id;
+            return (
+              <div
+                key={band.id}
+                className={`p-3.5 flex items-center justify-between gap-3 ${
+                  current ? 'bg-[#3EB37A]/8' : ''
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${band.badgeClass}`}
+                    >
+                      {band.label}
+                    </span>
+                    <span className="num text-xs font-semibold text-[var(--c-muted)]">
+                      {band.range}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[var(--c-muted)] mt-1">
+                    {band.summary}
+                  </div>
+                </div>
+                {current && (
+                  <span className="text-[10px] font-bold text-[#3EB37A] shrink-0">
+                    Current
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>
@@ -700,7 +776,14 @@ export const ProfileView: React.FC<{
             className="w-full py-3.5 flex items-center justify-between gap-4 text-left hover:opacity-80"
           >
             <span className="text-[var(--c-muted)]">Ajo Score</span>
-            <span className="num font-medium">{user.ajoScore}</span>
+            <span className="inline-flex items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${getAjoScoreRating(user.ajoScore).badgeClass}`}
+              >
+                {getAjoScoreRating(user.ajoScore).label}
+              </span>
+              <span className="num font-bold">{user.ajoScore}</span>
+            </span>
           </button>
           <button
             type="button"
@@ -1851,7 +1934,7 @@ export const SettingsView: React.FC<{
 
       <div className="pt-4 text-center space-y-2">
         <div className="text-xs text-[var(--c-muted)] num">
-          AJO ComFi · V1.9.8 · closed beta
+          AJO ComFi · V1.0.0-beta.1 · beta
         </div>
         <div className="flex items-center justify-center gap-4 text-xs text-[var(--c-muted)]">
           <button

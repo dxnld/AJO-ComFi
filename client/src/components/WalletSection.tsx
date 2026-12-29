@@ -696,10 +696,10 @@ export const FundPage: React.FC<{
                 </div>
                 <div>
                   <div className="text-sm font-semibold">
-                    Deposit USDC / USDT (Bybit · MiniPay · Celo)
+                    MiniPay Add Cash &amp; USDC / USDT
                   </div>
                   <div className="text-xs text-[var(--c-muted)]">
-                    Base, Arbitrum, Polygon, Optimism &amp; Celo into USDC
+                    NGN bank transfer rails · 1-tap MiniPay · Celo &amp; EVM
                   </div>
                 </div>
               </div>

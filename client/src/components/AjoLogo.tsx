@@ -1,4 +1,5 @@
 import React from 'react';
+import { getAjoScoreRating } from '../utils/scoreRating';
 import {
   DonutSegment,
   buildSparklinePath,
@@ -107,14 +108,7 @@ export const ScoreGaugeArc: React.FC<{ score: number }> = ({ score }) => {
     return `M ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2}`;
   };
 
-  const label =
-    clamped >= 800
-      ? 'Excellent'
-      : clamped >= 600
-        ? 'Good'
-        : clamped >= 450
-          ? 'Fair'
-          : 'Building';
+  const rating = getAjoScoreRating(clamped);
 
   return (
     <div className="flex flex-col items-center">
@@ -131,7 +125,7 @@ export const ScoreGaugeArc: React.FC<{ score: number }> = ({ score }) => {
             <path
               d={arcPath(startAngle, currentAngle)}
               fill="none"
-              stroke="currentColor"
+              stroke={rating.strokeColor}
               strokeWidth="12"
               strokeLinecap="round"
             />
@@ -140,7 +134,7 @@ export const ScoreGaugeArc: React.FC<{ score: number }> = ({ score }) => {
             cx={dotX}
             cy={dotY}
             r="8"
-            fill="var(--c-lilac)"
+            fill={rating.strokeColor}
             stroke="var(--c-surface)"
             strokeWidth="3"
           />
@@ -149,13 +143,17 @@ export const ScoreGaugeArc: React.FC<{ score: number }> = ({ score }) => {
           <div className="num text-4xl font-extrabold tracking-tight leading-none">
             {clamped}
           </div>
-          <div className="text-xs font-semibold text-[var(--c-muted)] mt-1">
-            {label}
-          </div>
+          <span
+            data-testid="ajo-score-rating-badge"
+            className={`text-[11px] font-bold mt-1.5 px-2.5 py-0.5 rounded-full ${rating.badgeClass}`}
+          >
+            {rating.label}
+          </span>
         </div>
       </div>
       <div className="w-[200px] flex justify-between text-xs text-[var(--c-muted)] num -mt-1">
         <span>0</span>
+        <span>600</span>
         <span>1,000</span>
       </div>
     </div>

@@ -437,6 +437,70 @@ export interface CeloStatus {
   maxCryptoWithdraw?: number;
 }
 
+export interface MiniPayRampProviderStatus {
+  id: 'partna' | 'fonbnk';
+  label: string;
+  role: string;
+  configured: boolean;
+  sandbox: boolean;
+  envVarsNeeded: string[];
+  setupUrl: string;
+  supportsDynamicBankAccount: boolean;
+}
+
+export interface MiniPayRampStatus {
+  chainId: number;
+  network: string;
+  primaryMethod: 'minipay_direct' | 'partna' | 'fonbnk';
+  preferredProvider: 'partna' | 'fonbnk';
+  anyFiatRampConfigured: boolean;
+  depositAddressConfigured: boolean;
+  depositAddress?: string | null;
+  supportedAssets: Array<'USDC' | 'USDT' | 'cUSD'>;
+  minAmountNgn: number;
+  maxAmountNgn: number;
+  providers: MiniPayRampProviderStatus[];
+  onramperConfigured: boolean;
+  directWalletSupported: boolean;
+  depositNotice: string;
+}
+
+export interface MiniPayRampQuoteResponse {
+  configured: boolean;
+  provider: 'partna' | 'fonbnk';
+  message?: string;
+  envVarsNeeded?: string[];
+  setupUrl?: string;
+  asset?: 'USDC' | 'USDT' | 'cUSD';
+  amountNgn?: number;
+  estimatedAmountCrypto?: number;
+  rateNgnPerUnit?: number;
+  feeNgn?: number | null;
+}
+
+export interface MiniPayRampOrderResponse {
+  configured: boolean;
+  provider: 'partna' | 'fonbnk';
+  message?: string;
+  envVarsNeeded?: string[];
+  setupUrl?: string;
+  asset?: 'USDC' | 'USDT' | 'cUSD';
+  amountNgn?: number;
+  estimatedAmountCrypto?: number | null;
+  reference?: string;
+  providerOrderId?: string | null;
+  destinationAddress?: string;
+  bankDetails?: {
+    bankName: string;
+    accountNumber: string;
+    accountName: string;
+    amountNgn: number;
+    expiresAt: string | null;
+  } | null;
+  checkoutUrl?: string | null;
+  status?: string;
+}
+
 export interface CeloTransferItem {
   id: string;
   direction: 'DEPOSIT' | 'WITHDRAWAL' | string;

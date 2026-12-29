@@ -29,6 +29,14 @@ import {
   UsdcQuoteResult,
   WalletBalance,
 } from '../types';
+import { MiniPayAddCashCard } from './MiniPayAddCashCard';
+import {
+  detectMiniPayBrowser,
+  encodeErc20TransferData,
+  formatMiniPayError,
+  getConnectedChainId,
+  getInjectedEthereum,
+} from '../utils/minipay';
 
 export function formatUsdc(v: number | undefined | null): string {
   return formatCrypto(v, 'USDC');
@@ -1271,21 +1279,7 @@ function describeAssetCode(asset: string | undefined, defaultExplorer: string) {
   }
 }
 
-function encodeErc20Transfer(toAddress: string, amountStr: string, decimals: number): string {
-  const clean = amountStr.trim();
-  if (!/^\d+(\.\d+)?$/.test(clean)) {
-    throw new Error('Enter a valid positive amount');
-  }
-  const [whole, frac = ''] = clean.split('.');
-  const paddedFrac = (frac + '0'.repeat(decimals)).slice(0, decimals);
-  const units = BigInt(whole || '0') * 10n ** BigInt(decimals) + BigInt(paddedFrac || '0');
-  if (units <= 0n) {
-    throw new Error('Amount must be greater than zero');
-  }
-  const addrHex = toAddress.replace(/^0x/i, '').toLowerCase().padStart(64, '0');
-  const amtHex = units.toString(16).padStart(64, '0');
-  return `0xa9059cbb${addrHex}${amtHex}`;
-}
+// Shared ERC-20 transfer encoder imported from ../utils/minipay
 
 export const UsdcReceivePanel: React.FC<{
   celoStatus: CeloStatus;
@@ -1331,10 +1325,8 @@ export const UsdcReceivePanel: React.FC<{
     routes.find((r) => r.id === selectedRouteId) || routes[0];
 
   const explorerBase = getExplorerBase(celoStatus);
-  const hasInjectedWallet =
-    typeof window !== 'undefined' && Boolean((window as any).ethereum);
-  const isMiniPayBrowser =
-    typeof window !== 'undefined' && Boolean((window as any).ethereum?.isMiniPay);
+  const hasInjectedWallet = Boolean(getInjectedEthereum());
+  const isMiniPayBrowser = detectMiniPayBrowser();
   const onramperKey = import.meta.env.VITE_ONRAMPER_API_KEY;
 
   useEffect(() => {
@@ -1413,13 +1405,13 @@ export const UsdcReceivePanel: React.FC<{
 
   const handleWalletDeposit = async () => {
     if (!depositAddr || !selectedRoute) return;
-    const eth = (window as any).ethereum;
+    const eth = getInjectedEthereum();
     if (!eth) {
       return onNotify?.('Open inside MiniPay, MetaMask, or a Web3 wallet browser to deposit directly.', true);
     }
     setWalletBusy(true);
     try {
-      const data = encodeErc20Transfer(
+      const data = encodeErc20TransferData(
         depositAddr,
         walletAmount,
         selectedRoute.decimals,
@@ -1430,29 +1422,36 @@ export const UsdcReceivePanel: React.FC<{
       const from = accounts?.[0];
       if (!from) throw new Error('No wallet account selected');
 
-      const chainHex = `0x${selectedRoute.chainId.toString(16)}`;
-      try {
-        await eth.request({
-          method: 'wallet_switchEthereumChain',
-          params: [{ chainId: chainHex }],
-        });
-      } catch (switchErr: any) {
-        if (switchErr?.code === 4902 && CHAIN_META[selectedRoute.chainId]) {
-          const m = CHAIN_META[selectedRoute.chainId];
+      const currentChainId = await getConnectedChainId(eth);
+      const needsChainSwitch =
+        currentChainId !== selectedRoute.chainId &&
+        !(isMiniPayBrowser && selectedRoute.chainId === 42220);
+
+      if (needsChainSwitch) {
+        const chainHex = `0x${selectedRoute.chainId.toString(16)}`;
+        try {
           await eth.request({
-            method: 'wallet_addEthereumChain',
-            params: [
-              {
-                chainId: chainHex,
-                chainName: m.name,
-                rpcUrls: [m.rpcUrl],
-                blockExplorerUrls: [m.explorerUrl],
-                nativeCurrency: m.nativeCurrency,
-              },
-            ],
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: chainHex }],
           });
-        } else if (switchErr?.code === 4001) {
-          throw new Error('Network switch cancelled in wallet');
+        } catch (switchErr: any) {
+          if (switchErr?.code === 4902 && CHAIN_META[selectedRoute.chainId]) {
+            const m = CHAIN_META[selectedRoute.chainId];
+            await eth.request({
+              method: 'wallet_addEthereumChain',
+              params: [
+                {
+                  chainId: chainHex,
+                  chainName: m.name,
+                  rpcUrls: [m.rpcUrl],
+                  blockExplorerUrls: [m.explorerUrl],
+                  nativeCurrency: m.nativeCurrency,
+                },
+              ],
+            });
+          } else if (switchErr?.code === 4001) {
+            throw new Error('Network switch cancelled in wallet');
+          }
         }
       }
 
@@ -1474,7 +1473,7 @@ export const UsdcReceivePanel: React.FC<{
       }, 4500);
       void txHash;
     } catch (e: any) {
-      onNotify?.(e?.message || 'Wallet transfer cancelled', true);
+      onNotify?.(formatMiniPayError(e), true);
     } finally {
       setWalletBusy(false);
     }
@@ -1671,7 +1670,7 @@ export const UsdcReceivePanel: React.FC<{
             <h3 className="font-display text-sm font-bold flex items-center gap-1.5">
               <WalletIcon className="w-4 h-4 text-emerald-400" />
               {isMiniPayBrowser
-                ? 'Deposit from MiniPay'
+                ? 'Pay with MiniPay (1-Tap)'
                 : 'Deposit from MiniPay / Web3 Wallet'}
             </h3>
             <span className="text-[11px] text-[var(--c-muted)]">
@@ -1697,7 +1696,9 @@ export const UsdcReceivePanel: React.FC<{
               {walletBusy
                 ? 'Confirm in wallet...'
                 : hasInjectedWallet
-                  ? `Send ${selectedRoute?.symbol} on ${selectedRoute?.shortNetwork}`
+                  ? isMiniPayBrowser
+                    ? `Pay ${walletAmount || '0'} ${selectedRoute?.symbol} in MiniPay`
+                    : `Send ${selectedRoute?.symbol} on ${selectedRoute?.shortNetwork}`
                   : 'Open in MiniPay or MetaMask browser'}
             </button>
           </div>
@@ -1714,6 +1715,11 @@ export const UsdcReceivePanel: React.FC<{
           )}
         </section>
       )}
+
+      <MiniPayAddCashCard
+        onNotify={onNotify}
+        onCheckDeposit={() => void handleCheckDeposit()}
+      />
 
       {usdcDeposits.length > 0 && (
         <section className="space-y-2">

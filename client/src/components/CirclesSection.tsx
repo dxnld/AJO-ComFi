@@ -51,6 +51,7 @@ import { SegmentedRing } from './AjoLogo';
 import { SpiderEmptyState } from './SpiderEmptyState';
 import { AgentBadge } from './AgentsSection';
 import { CircleVideoCallModal } from './CircleVideoCallModal';
+import { getAjoScoreRating } from '../utils/scoreRating';
 
 export const CirclesListView: React.FC<{
   myCircles: CommunitySummary[];
@@ -2006,8 +2007,10 @@ export const CircleDetailView: React.FC<{
                     <div className="num text-base font-extrabold">
                       {m.ajoScore}
                     </div>
-                    <div className="text-[10px] text-[var(--c-muted)]">
-                      Ajo Score
+                    <div
+                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full inline-block mt-0.5 ${getAjoScoreRating(m.ajoScore).badgeClass}`}
+                    >
+                      {getAjoScoreRating(m.ajoScore).label}
                     </div>
                   </div>
                 </div>

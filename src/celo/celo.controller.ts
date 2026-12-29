@@ -1,10 +1,32 @@
-import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Query,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { IsIn, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { JwtAuthGuard } from '../auth/jwt.guard';
 import { PinGuard } from '../pin.guard';
 import { CeloAgentService } from './agent.service';
 import { CeloService } from './celo.service';
 import { TextileService } from './textile.service';
+import {
+  MiniPayRampAsset,
+  MiniPayRampProvider,
+  createMiniPayRampOrder,
+  fetchMiniPayRampQuote,
+  fetchPartnaOrderStatus,
+  getMiniPayRampStatus,
+  verifyPartnaWebhookSignature,
+} from './minipay-ramp';
 
 class CeloWithdrawDto {
   @IsString()
@@ -51,6 +73,36 @@ class NgnAmountDto {
   @Min(100)
   @Max(10000000)
   amount!: number;
+}
+
+class MiniPayRampQuoteDto {
+  @IsOptional()
+  @IsIn(['partna', 'fonbnk'])
+  provider?: MiniPayRampProvider;
+
+  @IsOptional()
+  @IsIn(['USDC', 'USDT', 'cUSD'])
+  asset?: MiniPayRampAsset;
+
+  @IsNumber()
+  @Min(500)
+  @Max(5000000)
+  amountNgn!: number;
+}
+
+class MiniPayRampOrderDto {
+  @IsOptional()
+  @IsIn(['partna', 'fonbnk'])
+  provider?: MiniPayRampProvider;
+
+  @IsOptional()
+  @IsIn(['USDC', 'USDT', 'cUSD'])
+  asset?: MiniPayRampAsset;
+
+  @IsNumber()
+  @Min(500)
+  @Max(5000000)
+  amountNgn!: number;
 }
 
 @Controller('celo')
@@ -179,5 +231,119 @@ export class CeloController {
       d.amount,
       d.routeId,
     );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('minipay/status')
+  async miniPayStatus(@Req() req: any) {
+    const base = getMiniPayRampStatus();
+    let depositAddress: string | null = null;
+    if (base.depositAddressConfigured) {
+      try {
+        const res = await this.celo.getDepositAddress(req.user.sub);
+        depositAddress = res.address;
+      } catch {
+        depositAddress = null;
+      }
+    }
+    return {
+      ...base,
+      depositAddress,
+    };
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('minipay/onramp-quote')
+  async miniPayQuote(@Body() d: MiniPayRampQuoteDto) {
+    try {
+      return await fetchMiniPayRampQuote({
+        provider: d.provider,
+        asset: d.asset || 'USDC',
+        amountNgn: d.amountNgn,
+      });
+    } catch (err: any) {
+      throw new BadRequestException(
+        err?.message || 'Unable to fetch MiniPay on-ramp quote',
+      );
+    }
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('minipay/onramp-order')
+  async miniPayOrder(@Body() d: MiniPayRampOrderDto, @Req() req: any) {
+    const status = getMiniPayRampStatus();
+    const provider = d.provider || status.preferredProvider;
+    const providerInfo = status.providers.find((p) => p.id === provider);
+
+    if (!providerInfo?.configured) {
+      try {
+        return await createMiniPayRampOrder({
+          provider,
+          asset: d.asset || 'USDC',
+          amountNgn: d.amountNgn,
+          destinationAddress: '0x0000000000000000000000000000000000000000',
+          reference: `AJO-MP-${randomUUID().slice(0, 8).toUpperCase()}`,
+        });
+      } catch (err: any) {
+        throw new BadRequestException(
+          err?.message || 'On-ramp provider is not configured yet',
+        );
+      }
+    }
+
+    const addrRes = await this.celo.getDepositAddress(req.user.sub);
+    const reference = `AJO-MP-${randomUUID().slice(0, 8).toUpperCase()}`;
+    try {
+      return await createMiniPayRampOrder({
+        provider,
+        asset: d.asset || 'USDC',
+        amountNgn: d.amountNgn,
+        destinationAddress: addrRes.address,
+        reference,
+        customerEmail: typeof req.user?.email === 'string' ? req.user.email : undefined,
+      });
+    } catch (err: any) {
+      throw new BadRequestException(
+        err?.message || 'Unable to create bank transfer order',
+      );
+    }
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('minipay/onramp-order/:orderId')
+  async miniPayOrderStatus(@Param('orderId') orderId: string) {
+    try {
+      return await fetchPartnaOrderStatus(orderId);
+    } catch (err: any) {
+      throw new BadRequestException(
+        err?.message || 'Unable to check Partna order status',
+      );
+    }
+  }
+
+  @Post('webhooks/partna')
+  async partnaWebhook(
+    @Req() req: any,
+    @Headers('x-partna-signature') partnaSig: string | undefined,
+    @Headers('x-webhook-signature') genericSig: string | undefined,
+  ) {
+    const rawBody = Buffer.isBuffer(req?.rawBody)
+      ? req.rawBody.toString('utf8')
+      : typeof req?.rawBody === 'string'
+        ? req.rawBody
+        : JSON.stringify(req?.body || {});
+    const signature = partnaSig || genericSig;
+    const ok = verifyPartnaWebhookSignature(
+      rawBody,
+      signature,
+      process.env.PARTNA_WEBHOOK_SECRET,
+    );
+    if (!ok) {
+      throw new UnauthorizedException('Invalid Partna webhook signature');
+    }
+
+    // Trigger deposit scan asynchronously so verified Celo settlement credits the wallet
+    void this.celo.scanDeposits().catch(() => {});
+    return { received: true };
   }
 }
